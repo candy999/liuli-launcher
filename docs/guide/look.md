@@ -18,7 +18,7 @@
 
 ![背景樣式](../screenshots/styles.jpg)
 
-總覽圖是前 28 種；第 29 種「星雲」：
+最新的一種「星雲」：
 
 ![星雲背景](../screenshots/nebula.jpg)
 

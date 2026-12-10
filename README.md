@@ -109,11 +109,11 @@
 
 ![背景跟著焦點變色](docs/screenshots/focus-color.jpg)
 
-29 種背景，這是其中 28 種：
+29 種背景，全部在這：
 
-![28 種背景樣式](docs/screenshots/styles.jpg)
+![29 種背景樣式](docs/screenshots/styles.jpg)
 
-第 29 種是 2.2.4 加的「星雲」，整片是算出來的，移動焦點有視差：
+最新的一種是 2.2.4 加的「星雲」，整片是算出來的，移動焦點有視差：
 
 ![星雲背景](docs/screenshots/nebula.jpg)
 
