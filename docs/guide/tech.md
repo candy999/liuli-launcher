@@ -35,7 +35,7 @@
 
 ## 來源與授權
 
-琉璃 Launcher 以 [MIT 授權](../../LICENSE)釋出。
+琉璃 Launcher 的程式碼以 [MIT 授權](../../LICENSE)釋出。授權不涵蓋 App 顯示的資料，部分資料不可用於商業行為，見 [NOTICE.md](../../NOTICE.md)。
 
 - 玻璃的折射、色散、打光模型移植自 [snell-glass](https://www.npmjs.com/package/snell-glass)（MIT License）。
 - 網格漸層的做法出自 [Paper Shaders](https://shaders.paper.design) 的 mesh-gradient（Apache License 2.0）。

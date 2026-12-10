@@ -138,4 +138,8 @@ Android 5 以上就能裝。整個畫面只用一個繪圖層，入門晶片也�
 
 ## 授權
 
-琉璃 Launcher 以 [MIT 授權](LICENSE)釋出。用到的第三方程式與做法見[這一頁](docs/guide/tech.md#來源與授權)。
+琉璃 Launcher 的程式碼以 [MIT 授權](LICENSE)釋出。用到的第三方程式與做法見[這一頁](docs/guide/tech.md#來源與授權)。
+
+授權只涵蓋程式碼，不涵蓋 App 顯示的資料。部分資料不可用於商業行為，使用時需依各來源的條款調整或移除相關內容，見 [NOTICE.md](NOTICE.md)。
+
+修改或 fork 之前，請先讀 [AGENTS.md](AGENTS.md)：可以 fork，但要保留原始來源。
