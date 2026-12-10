@@ -149,7 +149,7 @@ final class News {
             new Src("歷史上的今天", "維基百科", "志工編寫的百科・CC BY-SA", "https://zh.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom", true)
                     .know().every(720).cap(1).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
             new Src("臺北天文館", "台灣", "政府公告・臺北市立天文科學教育館", "https://www.tam.gov.taipei/OpenData.aspx?SN=BEF223EDDC0FDFF2", false).know().every(360).age(120),
-            new Src("研之有物", "台灣", "中央研究院・約三週一篇", "https://research.sinica.edu.tw/feed/", false).know().every(720).off()};
+            new Src("研之有物", "台灣", "中央研究院・約三週一篇", "https://research.sinica.edu.tw/feed/", false).know().every(720)};
 
     /** 訂閱狀態是一個 long 的位元（第 i 個＝SRC[i]），所以來源最多 64 家。ALL＝全部；DEFAULT＝預設訂閱的（中文的，更新太慢的除外）。 */
     static final long ALL = SRC.length >= 64 ? -1L : (1L << SRC.length) - 1, DEFAULT;
@@ -289,9 +289,21 @@ final class News {
         }
     }
 
+    private static final long SEED = System.nanoTime();
+
     private synchronized void mix() {
         ArrayList<Item> out = new ArrayList<>();
-        for (int r = 0; r < PER; r++) for (Item[] a : bySrc) if (a != null && r < a.length) out.add(a[r]);
+        // 一輪＝每一家各出一則（第 r 輪出各家的第 r 則），輪到的先後每一輪都洗牌：不會老是同一家開頭，但一輪裡每家都會輪到。
+        // 洗牌的種子在這次開機期間固定，所以中途有哪一家更新，已經排好的順序不會整個換掉。
+        for (int r = 0; r < PER; r++) {
+            ArrayList<Integer> order = new ArrayList<>();
+            for (int i = 0; i < bySrc.length; i++) order.add(i);
+            java.util.Collections.shuffle(order, new java.util.Random(SEED + r * 7919L));
+            for (int i : order) {
+                Item[] a = bySrc[i];
+                if (a != null && r < a.length) out.add(a[r]);
+            }
+        }
         items = out.toArray(new Item[0]);
         lists = bySrc.clone();
         seq++;
