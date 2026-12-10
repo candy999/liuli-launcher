@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/candy999/liuli-launcher/releases/latest"><b>下載最新版</b></a> ·
-  <a href="docs/releases/v2.2.3.md">2.2.3 版本說明</a> ·
+  <a href="docs/releases/v2.2.4.md">2.2.4 版本說明</a> ·
   <a href="docs/guide/install.md">安裝與更新</a> ·
   <a href="LICENSE">MIT 授權</a>
 </p>
@@ -109,9 +109,13 @@
 
 ![背景跟著焦點變色](docs/screenshots/focus-color.jpg)
 
-28 種背景，全部在這：
+29 種背景，這是其中 28 種：
 
 ![28 種背景樣式](docs/screenshots/styles.jpg)
+
+第 29 種是 2.2.4 加的「星雲」，整片是算出來的，移動焦點有視差：
+
+![星雲背景](docs/screenshots/nebula.jpg)
 
 → [背景、玻璃、簡潔模式](docs/guide/look.md)
 
