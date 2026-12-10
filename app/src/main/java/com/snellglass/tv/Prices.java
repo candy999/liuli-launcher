@@ -136,7 +136,8 @@ final class Prices {
             new Item(VEG, "qingjiang", "青江菜", JIN, "自助餐和便當最常用的葉菜，跟小白菜一樣反應快。", "LD1"),
             new Item(VEG, "kangkong", "空心菜", JIN, "夏天的主力葉菜，颱風季波動大。", "LF2", "LF1"),
             new Item(VEG, "spinach", "菠菜", JIN, "冬天盛產、夏天量少價高，季節差很明顯。", "LH1"),
-            new Item(VEG, "lettuce", "A菜", JIN, "本島萵苣，圓葉和尖葉都算；小吃店燙青菜常用，雨後容易爛，價格跳動大。", "LI3", "LI4"),
+            new Item(VEG, "fushan", "大陸妹", JIN, "福山萵苣，行情表上叫「本島圓葉」；火鍋、便當、燙青菜都用它，雨後容易爛，價格跳動大。", "LI3"),
+            new Item(VEG, "lettuce", "A菜", JIN, "本島尖葉萵苣；小吃店燙青菜常用，雨後容易爛。", "LI4"),
             new Item(VEG, "cauli", "花椰菜", JIN, "冬夏價差大，夏天多靠高冷地和進口。", "FB1", "FB2"),
             new Item(VEG, "tomato", "牛番茄", JIN, "全年都有，寒流和雨季都會影響產量。", "FJ3"),
             new Item(VEG, "cucumber", "小黃瓜", JIN, "對天氣很敏感，漲跌都快。", "FD1"),
@@ -163,7 +164,7 @@ final class Prices {
             new Item(VEG, "celery", "芹菜", JIN, "小吃和湯的配料，冬天便宜、夏天貴。", "LG2", "LG1"),
             new Item(VEG, "bamboo", "竹筍", JIN, "夏天是綠竹筍和麻竹筍的季節，冬天換成冬筍；非產季沒有交易。", "SH2", "SH1", "SH5", "SH4", "SH3"),
             new Item(VEG, "kingoyster", "杏鮑菇", JIN, "室內栽培，不受天氣影響；菜價大漲時用來對照。", "MJ1"),
-            new Item(VEG, "youmai", "大陸妹", JIN, "福山萵苣，行情表上寫成「油麥菜」；萵苣類裡交易量最大，火鍋、便當、燙青菜都用它。", "LI5"),
+            new Item(VEG, "youmai", "油麥菜", JIN, "萵苣類裡交易量最大的一種，全年都有，便宜。", "LI5"),
             new Item(VEG, "iceberg", "美生菜", JIN, "生菜沙拉和漢堡用的結球萵苣，冬天本產、夏天靠進口。", "LI2", "LI92"),
             new Item(VEG, "romaine", "蘿蔓", JIN, "沙拉用的長葉萵苣。", "LI6", "LI96"),
             new Item(VEG, "mustard", "芥菜", JIN, "過年的長年菜就是它，年前需求最高。", "LJ3"),
@@ -299,7 +300,7 @@ final class Prices {
         dir = Life.dir;
         try {
             if (dir == null) return;
-            File f = new File(dir, "prices3.txt");
+            File f = new File(dir, "prices4.txt");
             final boolean old = !f.exists();
             if (old) f = new File(dir, "prices.txt");
             if (!f.exists()) return;
@@ -365,11 +366,11 @@ final class Prices {
                     if (it.hi[i] > 0f) sb.append(':').append(it.lo[i]).append(':').append(it.hi[i]);
                 }
             }
-            File tmp = new File(dir, "prices3.tmp");
+            File tmp = new File(dir, "prices4.tmp");
             try (FileOutputStream o = new FileOutputStream(tmp)) {
                 o.write(sb.toString().getBytes("UTF-8"));
             }
-            tmp.renameTo(new File(dir, "prices3.txt"));
+            tmp.renameTo(new File(dir, "prices4.txt"));
         } catch (Throwable ignored) {
         }
     }

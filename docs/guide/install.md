@@ -28,4 +28,4 @@
 
 ## 每一版改了什麼
 
-[docs/releases](../releases) 裡每一版一份說明，最新的是 [2.2.4](../releases/v2.2.4.md)。
+[docs/releases](../releases) 裡每一版一份說明，最新的是 [2.2.5](../releases/v2.2.5.md)。
