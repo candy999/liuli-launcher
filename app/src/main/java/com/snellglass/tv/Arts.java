@@ -23,9 +23,13 @@ import java.util.HashSet;
  * 有人在看藝文咖（或輪播有排到它、或開著藝文頁）才抓。
  */
 final class Arts {
-    static final int EXPO = 0, SHOW = 1, FEST = 2, FILM = 3;
-    static final String[] CATS = {"展覽", "演出", "節慶活動", "院線票房"};
-    static final String[] FROM = {"文化部藝文活動", "文化部藝文活動", "交通部觀光署", "國家電影及視聽文化中心"};
+    static final int EXPO = 0, SHOW = 1, FEST = 2, FILM = 3, NEWS = 4;
+    static final String[] CATS = {"展覽", "演出", "節慶活動", "院線票房", "藝文新聞"};
+    static final String[] FROM = {"文化部藝文活動", "文化部藝文活動", "交通部觀光署", "國家電影及視聽文化中心", "中央社文化版、Openbook 閱讀誌"};
+    /** 藝文新聞的來源：跟新聞一樣只讀公開的 RSS，照原樣顯示。 */
+    private static final News.Src[] NEWS_SRC = {
+            new News.Src("中央社", "台灣", "國家通訊社・政府出資", "https://feeds.feedburner.com/rsscna/culture", false),
+            new News.Src("Openbook 閱讀誌", "台灣", "非營利書評媒體", "https://www.openbook.org.tw/rss.xml", false)};
     private static final long DAY = 86400_000L;
 
     static final class Item {
@@ -40,14 +44,14 @@ final class Arts {
     }
 
     /** 每一類排好的清單；null＝還沒抓到。 */
-    final Item[][] lists = new Item[4][];
-    final boolean[] tried = new boolean[4];
+    final Item[][] lists = new Item[5][];
+    final boolean[] tried = new boolean[5];
     volatile int seq;
     volatile long touched;
     volatile float lat = 25.04f, lon = 121.56f;
     volatile String cityName = "臺北市";
 
-    private long cultureAt, festAt, filmAt;
+    private long cultureAt, festAt, filmAt, newsAt;
     private float sortedLat = Float.NaN;
     private Thread thread;
 
@@ -119,12 +123,49 @@ final class Arts {
                     tried[FILM] = true;
                     seq++;
                 }
+                if (due(newsAt, now, lists[NEWS] != null, 30 * 60_000L)) {
+                    newsAt = now;
+                    try {
+                        lists[NEWS] = artNews();
+                    } catch (Throwable e) {
+                        android.util.Log.w("SnellGlass", "arts news " + e);
+                    }
+                    tried[NEWS] = true;
+                    seq++;
+                }
             } catch (InterruptedException e) {
                 return;
             } catch (Throwable e) {
                 android.util.Log.w("SnellGlass", "arts", e);
             }
         }
+    }
+
+    /** 藝文新聞：各來源最新的 15 則合在一起，新的排前面。全部抓不到就丟例外（留著舊的）。 */
+    private static Item[] artNews() throws Exception {
+        ArrayList<Item> out = new ArrayList<>();
+        Throwable err = null;
+        for (News.Src s : NEWS_SRC) {
+            try {
+                for (News.Item n : News.parse(-1, s, News.get(s), 15)) {
+                    Item it = new Item();
+                    it.cat = NEWS;
+                    it.title = (n.tag.isEmpty() ? "" : "【" + n.tag + "】") + n.title;
+                    it.place = s.name;
+                    it.kind = n.by;
+                    it.text = n.text;
+                    it.link = n.link;
+                    it.img = n.img;
+                    it.start = n.time;
+                    out.add(it);
+                }
+            } catch (Throwable e) {
+                err = e;
+            }
+        }
+        if (out.isEmpty()) throw new Exception("no arts news: " + err);
+        java.util.Collections.sort(out, (a, b) -> Long.compare(b.start, a.start));
+        return out.toArray(new Item[0]);
     }
 
     // ------------------------------------------------------------------ 共用
@@ -423,6 +464,14 @@ final class Arts {
     /** 短的時間說明：展覽「剩 12 天」、演出「12/13（日）19:30」、活動「進行中・到 12/31」。 */
     static String when(Item it) {
         long t0 = today();
+        if (it.cat == NEWS) {                              // 今天的寫幾點，之前的寫日期
+            if (it.start <= 0) return "";
+            if (it.start < t0) return md(it.start);
+            Calendar c = Calendar.getInstance();
+            c.setTimeInMillis(it.start);
+            int m = c.get(Calendar.MINUTE);
+            return c.get(Calendar.HOUR_OF_DAY) + ":" + (m < 10 ? "0" : "") + m;
+        }
         if (it.cat == FILM) return md(it.start) + " 上映";
         if (it.cat == SHOW) {
             Calendar c = Calendar.getInstance();
@@ -442,7 +491,7 @@ final class Arts {
 
     /** 完整的期間：「12/10 – 12/31」或單日「12/13（日）19:30」。 */
     static String span(Item it) {
-        if (it.cat == SHOW || it.cat == FILM) return when(it);
+        if (it.cat == SHOW || it.cat == FILM || it.cat == NEWS) return when(it);
         Calendar a = Calendar.getInstance(), b = Calendar.getInstance(), n = Calendar.getInstance();
         a.setTimeInMillis(it.start);
         b.setTimeInMillis(it.end);

@@ -92,14 +92,15 @@ final class Pages {
             toggle(p, "顯示時間與作者", "來源有提供才有", () -> conf.newsMeta, () -> conf.newsMeta = !conf.newsMeta);
             toggle(p, "簡體轉成繁體", "只轉字形，不改用語；關掉就照原文顯示簡體", () -> conf.newsS2t, () -> conf.newsS2t = !conf.newsS2t);
             p.nav("中文來源", "預設全部訂閱", () -> ui.open(newsSources("中文來源", 0))).val = () -> newsCount(0);
+            p.nav("知識與自然", "科學、生態、公衛、歷史上的今天；預設訂閱一週有三篇以上的", () -> ui.open(newsSources("知識與自然", 3))).val = () -> newsCount(3);
             p.nav("英文來源", "各國公共媒體與查核單位的英文版；預設不訂閱", () -> ui.open(newsSources("英文來源", 1))).val = () -> newsCount(1);
             p.nav("各國語言來源", "日文、韓文、德文、法文；預設不訂閱", () -> ui.open(newsSources("各國語言來源", 2))).val = () -> newsCount(2);
         });
     }
 
-    /** 0＝中文、1＝英文、2＝其他語言。 */
+    /** 0＝中文、1＝英文、2＝其他語言、3＝知識與自然。 */
     private static int newsGroup(News.Src s) {
-        return s.lang == News.ZH ? 0 : "English".equals(s.lang) ? 1 : 2;
+        return s.cat == 1 ? 3 : s.lang == News.ZH ? 0 : "English".equals(s.lang) ? 1 : 2;
     }
 
     private String newsCount(int group) {

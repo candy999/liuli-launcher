@@ -9,15 +9,65 @@ import java.net.HttpURLConnection;
 import java.util.ArrayList;
 
 /**
- * 各國公共媒體的中文新聞標題：使用者訂閱哪幾家，電視就直接去抓那幾家公開的 RSS（啟動器只是閱讀器，不經手、不轉發），只取標題和原文連結，照原樣顯示並標明來源，
- * 不抓內文、不改寫、不摘要。只有簡體版的三家用 [Zh] 轉成繁體字形。
- * 有人在看才抓，每家 20 分鐘一次；抓不到就留著舊的。
+ * 各國公共媒體的中文新聞標題，加上「知識與自然」一類（科學、生態、公衛、歷史上的今天）：使用者訂閱哪幾家，電視就直接去抓那幾家公開的 RSS
+ * （啟動器只是閱讀器，不經手、不轉發），只取標題、RSS 附的摘要和原文連結，照原樣顯示並標明來源，不另外抓網頁、不改寫。簡體的來源用 [Zh] 轉成繁體字形。
+ * 有人在看才抓，一般每家 20 分鐘一次（更新慢或限制多的來源隔久一點）；抓不到就留著舊的。
  */
 final class News {
     static final class Src {
         /** 名稱、國家、性質（公共媒體／政府出資的說明）、RSS 位址；simp＝原文是簡體。 */
         final String name, country, kind, url, lang;
         final boolean simp;
+        /** 0＝新聞、1＝知識與自然（設定裡分開列）。 */
+        int cat;
+        /** 預設不訂閱（更新太慢的）。 */
+        boolean off;
+        /** 幾分鐘抓一次；最多列幾則（0＝不限）；超過幾天的不列（0＝不限）；來源沒有照新到舊排，要自己排。 */
+        int every = 20, cap, age;
+        boolean sort;
+        /** 這個站要用的 User-Agent（維基要求寫明是什麼程式）；讀取逾時（毫秒）。 */
+        String ua = "Mozilla/5.0";
+        int timeout = 20000;
+
+        Src know() {
+            cat = 1;
+            return this;
+        }
+
+        Src off() {
+            off = true;
+            return this;
+        }
+
+        Src every(int minutes) {
+            every = minutes;
+            return this;
+        }
+
+        Src cap(int n) {
+            cap = n;
+            return this;
+        }
+
+        Src age(int days) {
+            age = days;
+            return this;
+        }
+
+        Src sorted() {
+            sort = true;
+            return this;
+        }
+
+        Src slow() {
+            timeout = 45000;
+            return this;
+        }
+
+        Src ua(String s) {
+            ua = s;
+            return this;
+        }
 
         Src(String name, String country, String kind, String url, boolean simp) {
             this(name, country, kind, url, ZH, simp);
@@ -74,6 +124,8 @@ final class News {
             new Src("BBC 中文", "英國", "公共媒體", "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml", false),
             new Src("BBC News", "英國", "公共媒體", "https://feeds.bbci.co.uk/news/rss.xml", "English"),
             new Src("Full Fact", "英國", "事實查核・慈善機構", "https://fullfact.org/feed/", "English"),
+            // 紐時中文網的 RSS 不是照時間排的
+            new Src("紐約時報中文網", "美國", "民營報紙・訂閱制", "https://cn.nytimes.com/rss/zh-hant/", false).sorted(),
             new Src("美國之音 VOA", "美國", "政府出資", "https://www.voachinese.com/api/", true),
             new Src("自由亞洲 RFA", "美國", "非營利・國會撥款", "https://www.rfa.org/mandarin/rss2.xml", true),
             new Src("VOA English", "美國", "政府出資", "https://www.voanews.com/api/", "English"),
@@ -83,14 +135,28 @@ final class News {
             new Src("ProPublica", "美國", "非營利調查報導", "https://www.propublica.org/feeds/propublica/main", "English"),
             new Src("FactCheck.org", "美國", "事實查核・大學非營利", "https://www.factcheck.org/feed/", "English"),
             new Src("CBC News", "加拿大", "公共媒體", "https://www.cbc.ca/webfeed/rss/rss-topstories", "English"),
-            new Src("Radio-Canada", "加拿大", "公共媒體", "https://ici.radio-canada.ca/rss/4159", "Français")};
+            new Src("Radio-Canada", "加拿大", "公共媒體", "https://ici.radio-canada.ca/rss/4159", "Français"),
+            // ---- 知識與自然：不是每天的新聞，是科學、生態、公衛的報導。預設訂閱一週有三篇以上的。
+            new Src("科技新報", "台灣", "科技媒體・自然科學版", "https://technews.tw/category/natural-science/feed/", false).know(),
+            new Src("CASE 報科學", "台灣", "臺灣大學科學教育發展中心", "https://case.ntu.edu.tw/blog/?feed=rss2", false).know().every(120).slow(),
+            new Src("我們的島", "台灣", "公視・環境紀錄報導", "https://ourisland.pts.org.tw/rss.xml", false).know().every(180),
+            new Src("窩窩", "台灣", "動物與保育報導・民間", "https://wuo-wuo.com/?format=feed&type=rss", false).know().every(120),
+            // 林業保育署一次給八千多則（三十幾 MB）：get() 只讀前面一段就斷線，所以隔久一點再抓
+            new Src("林業保育署", "台灣", "政府公告・農業部林業及自然保育署", "https://www.forest.gov.tw/data/rss//0004546", false).know().every(180),
+            new Src("聯合國新聞・衛生", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/health/feed/rss.xml", true).know().every(120),
+            new Src("聯合國新聞・氣候", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/climate-change/feed/rss.xml", true).know().every(120),
+            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，只留今天那一則
+            new Src("歷史上的今天", "維基百科", "志工編寫的百科・CC BY-SA", "https://zh.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom", true)
+                    .know().every(720).cap(1).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
+            new Src("臺北天文館", "台灣", "政府公告・臺北市立天文科學教育館", "https://www.tam.gov.taipei/OpenData.aspx?SN=BEF223EDDC0FDFF2", false).know().every(360).age(120),
+            new Src("研之有物", "台灣", "中央研究院・約三週一篇", "https://research.sinica.edu.tw/feed/", false).know().every(720).off()};
 
-    /** 訂閱狀態是一個 long 的位元（第 i 個＝SRC[i]），所以來源最多 64 家。ALL＝全部；DEFAULT＝預設訂閱的（中文的）。 */
+    /** 訂閱狀態是一個 long 的位元（第 i 個＝SRC[i]），所以來源最多 64 家。ALL＝全部；DEFAULT＝預設訂閱的（中文的，更新太慢的除外）。 */
     static final long ALL = SRC.length >= 64 ? -1L : (1L << SRC.length) - 1, DEFAULT;
 
     static {
         long d = 0;
-        for (int i = 0; i < SRC.length; i++) if (SRC[i].lang == ZH) d |= 1L << i;
+        for (int i = 0; i < SRC.length; i++) if (SRC[i].lang == ZH && !SRC[i].off) d |= 1L << i;
         DEFAULT = d;
     }
 
@@ -195,13 +261,13 @@ final class News {
                         }
                         continue;
                     }
-                    if (at[i] != 0 && now - at[i] < (bySrc[i] == null ? 3 * 60_000L : 20 * 60_000L)) continue;
+                    if (at[i] != 0 && now - at[i] < (bySrc[i] == null ? Math.min(SRC[i].every, 3) * 60_000L : SRC[i].every * 60_000L)) continue;
                     at[i] = now;
                     final int k = i;
                     feedPool.execute(() -> {             // 各家同時抓：一家慢不會卡住後面的
                         try {
                             int w = Math.max(PER, want[k]);
-                            Item[] a = parse(k, get(SRC[k].url), w);
+                            Item[] a = parse(k, get(SRC[k]), w);
                             done[k] = a.length < w;
                             if (a.length > 0) {
                                 bySrc[k] = a;
@@ -233,6 +299,25 @@ final class News {
 
     /** 一份 RSS／RDF／Atom（或 NHK World 的 JSON）→ 前幾則的標題與連結。 */
     static Item[] parse(int src, String xml, int max) throws Exception {
+        return parse(src, SRC[src], xml, max);
+    }
+
+    /** s＝這份是哪個來源（不一定在 SRC 裡：藝文新聞也用這個讀）。 */
+    static Item[] parse(int src, Src s, String xml, int max) throws Exception {
+        final int want = s.cap > 0 ? Math.min(max, s.cap) : max;
+        // 要自己排、或要濾掉舊的：先多讀一些再挑
+        Item[] all = parse0(src, s, xml, s.sort || s.age > 0 ? Math.max(40, want) : want);
+        if (s.age > 0) {
+            long cut = System.currentTimeMillis() - s.age * 86400_000L;
+            ArrayList<Item> keep = new ArrayList<>();
+            for (Item it : all) if (it.time == 0 || it.time >= cut) keep.add(it);
+            all = keep.toArray(new Item[0]);
+        }
+        if (s.sort) java.util.Arrays.sort(all, (x, y) -> Long.compare(y.time, x.time));
+        return all.length > want ? java.util.Arrays.copyOf(all, want) : all;
+    }
+
+    private static Item[] parse0(int src, Src s, String xml, int max) throws Exception {
         ArrayList<Item> out = new ArrayList<>();
         if (xml.startsWith("{")) {
             org.json.JSONArray a = new org.json.JSONObject(xml).getJSONArray("data");
@@ -272,11 +357,12 @@ final class News {
                 if (e > 0) link = it.substring(h + 6, e);
             }
             if (title.isEmpty() || title.contains("外汇牌价") || title.contains("外匯牌價")) continue;      // KBS 每天一則匯率表，不是新聞
+            if (title.matches("[0-9]{4}年[0-9]{1,2}月[0-9]{1,2}日")) continue;      // 聯合國新聞的每日摘要，標題只有日期
             if (title.startsWith("[")) {                // 央廣的標題前面有「[國際] 」
                 int e = title.indexOf(']');
                 if (e > 0 && e < 8) title = title.substring(e + 1).trim();
             }
-            if (SRC[src].simp && s2t) title = Zh.s2t(title);
+            if (s.simp && s2t) title = Zh.s2t(title);
             String mark = "";
             if (title.startsWith("【")) {
                 int e = title.indexOf('】');
@@ -289,7 +375,9 @@ final class News {
             if (date.isEmpty()) date = tag(it, "dc:date");
             if (date.isEmpty()) date = tag(it, "updated");
             if (date.isEmpty()) date = tag(it, "published");
-            out.add(new Item(src, title, link, image(it).replace("/s72-c/", "/s640/"), when(clean(date)), author(src, it), mark, body(src, it, title)));       // Blogger（MyGoPen）給的是 72 像素小圖，換成大的
+            String im = image(it).replace("/s72-c/", "/s640/");       // Blogger（MyGoPen）給的是 72 像素小圖，換成大的
+            if (im.isEmpty()) im = inline(it);
+            out.add(new Item(src, title, link, im, when(clean(date)), author(s, it), mark, body(s, it, title)));
         }
         return out.toArray(new Item[0]);
     }
@@ -310,8 +398,42 @@ final class News {
         return "";
     }
 
+    private static final java.util.regex.Pattern IMG = java.util.regex.Pattern.compile("<img\\b[^>]{0,600}?\\bsrc=[\"']([^\"']{8,600})[\"']");
+
+    /** 沒有另外附配圖的：用內文裡的第一張圖（我們的島、紐時中文網、維基都是這樣給的）。 */
+    private static String inline(String it) {
+        String raw = tag(it, "description");
+        if (raw.isEmpty()) raw = tag(it, "summary");
+        if (raw.isEmpty()) raw = tag(it, "content:encoded");
+        if (raw.isEmpty()) return "";
+        java.util.regex.Matcher m = IMG.matcher(clean(raw));
+        if (!m.find()) return "";
+        String u = clean(m.group(1));
+        if (u.startsWith("//")) u = "https:" + u;
+        return u.startsWith("https://") || u.startsWith("http://") ? u : "";
+    }
+
+    /** 內文裡不是內容的那幾行：後台的樣板字、圖片出處和記者署名、WordPress 自動加的那一句。 */
+    private static boolean noise(String ln) {
+        return ln.contains("標題格式設定用") || (ln.length() < 40 && ln.startsWith("想收到最新推播")) || ln.startsWith("圖片來源") || (ln.length() < 60 && (ln.startsWith("記者｜") || ln.startsWith("記者|")))
+                || (ln.startsWith("The post ") && ln.contains(" appeared first on "));
+    }
+
+    /** 維基「歷史上的今天」第一行是當天的節日，用頓號隔開：拿掉其中寫明是中華人民共和國的節日（對這裡的觀眾不是「今天的節日」）。 */
+    private static String holidays(String ln) {
+        int c = ln.indexOf('：');
+        if (c < 0 || c > 8 || !ln.substring(0, c).matches("\\d+月\\d+日")) return ln;
+        StringBuilder sb = new StringBuilder(ln.substring(0, c + 1));
+        int n = 0;
+        for (String part : ln.substring(c + 1).split("、")) {
+            if (part.contains("中華人民共和國") || part.contains("中华人民共和国")) continue;
+            sb.append(n++ > 0 ? "、" : "").append(part.trim());
+        }
+        return n == 0 ? "" : sb.toString();
+    }
+
     /** RSS 附的內文：content:encoded／description／summary／content，去掉 HTML 標籤，段落留換行；最多 3000 字。 */
-    private static String body(int src, String it, String title) {
+    private static String body(Src s, String it, String title) {
         String raw = tag(it, "content:encoded");
         if (raw.isEmpty()) raw = tag(it, "description");
         if (raw.isEmpty()) raw = tag(it, "summary");
@@ -324,13 +446,17 @@ final class News {
         StringBuilder sb = new StringBuilder();
         for (String ln : t.split("\n")) {
             ln = clean(ln);
-            if (ln.isEmpty() || ln.equals(title)) continue;
+            int post = ln.indexOf(" The post ");
+            if (post > 0 && ln.indexOf(" appeared first on ", post) > 0) ln = ln.substring(0, post).trim();
+            if (ln.isEmpty() || ln.equals(title) || noise(ln)) continue;
+            if (s.cap == 1 && s.sort) ln = holidays(ln);
+            if (ln.isEmpty()) continue;
             if (sb.length() > 0) sb.append('\n');
             sb.append(ln);
             if (sb.length() > 3000) break;
         }
         String out = sb.length() > 3000 ? sb.substring(0, 3000) + "…" : sb.toString();
-        return SRC[src].simp && s2t ? Zh.s2t(out) : out;
+        return s.simp && s2t ? Zh.s2t(out) : out;
     }
 
     /** 「Wed, 09 Dec 2026 17:08:58 +0800」或「2026-12-09T17:00:53+08:00」→ 毫秒；看不懂回傳 0。 */
@@ -352,7 +478,7 @@ final class News {
     }
 
     /** 作者：dc:creator／author（Atom 是裡面的 name）。只是媒體自己的名字（「KBS WORLD Radio」「美國之音」）就不算。 */
-    private static String author(int src, String it) {
+    private static String author(Src s, String it) {
         String a = tag(it, "dc:creator");
         if (a.isEmpty()) a = tag(it, "author");
         if (a.contains("<name")) a = tag(a, "name");
@@ -360,11 +486,11 @@ final class News {
         int p = a.indexOf('('), q = a.lastIndexOf(')');
         if (a.contains("@") && p >= 0 && q > p) a = a.substring(p + 1, q).trim();        // 「信箱 (名字)」
         else if (a.contains("@")) return "";
-        if (SRC[src].simp && s2t) a = Zh.s2t(a);
+        if (s.simp && s2t) a = Zh.s2t(a);
         if (a.startsWith("記者：") || a.startsWith("記者:")) a = a.substring(3).trim();
         if (a.matches("[a-z0-9_.-]+")) return "";          // 後台的登入帳號（「maxchiu」），不是署名
         String up = a.toUpperCase(java.util.Locale.US);
-        if (a.isEmpty() || a.length() > 30 || up.contains("KBS") || a.contains("美國之音") || up.contains("VOA") || up.contains("MYGOPEN") || a.contains(SRC[src].name)) return "";
+        if (a.isEmpty() || a.length() > 30 || up.contains("KBS") || a.contains("美國之音") || up.contains("VOA") || up.contains("MYGOPEN") || a.contains(s.name)) return "";
         return a;
     }
 
@@ -491,10 +617,18 @@ final class News {
 
     /** 只讀前 200 KB：央廣一次給四百多 KB，前幾則就夠了。 */
     static String get(String address) throws Exception {
+        return get(address, "Mozilla/5.0", 20000);
+    }
+
+    static String get(Src s) throws Exception {
+        return get(s.url, s.ua, s.timeout);
+    }
+
+    private static String get(String address, String ua, int timeout) throws Exception {
         HttpURLConnection c = Net.open(address);
         c.setConnectTimeout(10000);
-        c.setReadTimeout(20000);
-        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        c.setReadTimeout(timeout);
+        c.setRequestProperty("User-Agent", ua);
         try (InputStream in = c.getInputStream()) {
             InputStreamReader rd = new InputStreamReader(in, "UTF-8");
             StringBuilder sb = new StringBuilder();
@@ -513,8 +647,8 @@ final class News {
             Zh.load(ctx);
             for (int i = 0; i < SRC.length; i++) {
                 try {
-                    for (Item it : parse(i, get(SRC[i].url), PER))
-                        android.util.Log.i("SnellNews", SRC[i].country + "・" + SRC[i].name + "（" + SRC[i].kind + "）" + it.title + " | " + it.link);
+                    for (Item it : parse(i, get(SRC[i]), PER))
+                        android.util.Log.i("SnellNews", SRC[i].country + "・" + SRC[i].name + "（" + SRC[i].kind + "）" + it.title + " | img=" + (it.img.isEmpty() ? "-" : "y") + " | " + (it.text.length() > 40 ? it.text.substring(0, 40) : it.text).replace('\n', '/'));
                 } catch (Throwable e) {
                     android.util.Log.i("SnellNews", SRC[i].name + " 失敗：" + e);
                 }
