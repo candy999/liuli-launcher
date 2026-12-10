@@ -127,7 +127,7 @@ Android 5 以上就能裝。整個畫面只用一個繪圖層，入門晶片也�
 2. 打開琉璃，到 設定 › 地點 選你的縣市和鄉鎮。
 3. 之後要更新，在 設定 › 關於琉璃 按一下就好。它不會自己更新。
 
-→ [安裝、從 1.x 更新](docs/guide/install.md) ・ [所有設定](docs/guide/settings.md)
+→ [安裝、從 1.x 更新](docs/guide/install.md) ・ [請 AI 幫你裝](docs/guide/ai-install.md) ・ [所有設定](docs/guide/settings.md)
 
 ## 幾件要先講清楚的事
 

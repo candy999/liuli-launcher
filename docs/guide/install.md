@@ -10,7 +10,7 @@
 ## 安裝
 
 1. 到 [Releases](https://github.com/candy999/liuli-launcher/releases/latest) 下載 `LiuliLauncher-版本.apk`。
-2. 用隨身碟、檔案管理 App，或 `adb install` 裝到電視上。
+2. 用隨身碟、檔案管理 App，或 `adb install` 裝到電視上。不會下指令的話，可以[請 AI 幫你裝](ai-install.md)。
 3. 打開琉璃，到 設定 › 地點 選縣市與鄉鎮市區。
 4. 想讓 Home 鍵回到琉璃：設定 › 進階 › 預設主畫面；有些電視還要在 設定 › 遙控器按鍵 啟用按鍵服務，防止被原廠主畫面搶回去。
 
