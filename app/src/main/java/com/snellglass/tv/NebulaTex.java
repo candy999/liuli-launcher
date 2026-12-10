@@ -45,6 +45,47 @@ final class NebulaTex {
         return (float) Math.exp(-v * v);
     }
 
+    /**
+     * 雲邊的高光與層次。真的星雲是一層一層的雲，被空腔裡的年輕恆星從側面照亮：朝著光的那一側邊緣特別亮
+     *（電離前緣），背光的那一側暗下去，後面的雲被前面的雲擋住。這裡把雲的高度切成幾層等高線，
+     * 每一層朝光的邊緣加一條細亮邊、邊緣後面壓暗一點，疊起來就有前後層次。
+     */
+    private static void rimLight(float[] px, float[] hg, float[] col) {
+        final float[] levels = {0.38f, 0.46f, 0.54f, 0.62f};
+        float[] add = new float[W * H], mul = new float[W * H];
+        for (int j = 1; j < H - 1; j++) {
+            for (int i = 1; i < W - 1; i++) {
+                int q = j * W + i;
+                float gx = (hg[q + 1] - hg[q - 1]) * 0.5f, gy = (hg[q + W] - hg[q - W]) * 0.5f, len = (float) Math.sqrt(gx * gx + gy * gy);
+                mul[q] = 1f;
+                if (len < 1e-5f) continue;
+                // 雲面朝外的方向（往高度低的那邊）和「往光源」的方向有多一致
+                float u = -MARGIN + (i + 0.5f) / W * (1f + 2f * MARGIN), v = -MARGIN + (j + 0.5f) / H * (1f + 2f * MARGIN);
+                float lx = BX - u * ASPECT, ly = BY - v, ld = (float) Math.sqrt(lx * lx + ly * ly) + 1e-4f;
+                float facing = (-gx / len) * (lx / ld) + (-gy / len) * (ly / ld);
+                // 離光源越遠越弱，但保留一點（畫面邊緣的雲也要有邊）
+                float fall = 0.4f + 0.6f / (1f + (ld / 0.55f) * (ld / 0.55f));
+                float lit = sat(facing * 0.8f + 0.2f), rim = 0f, glow = 0f, shade = 0f;
+                for (float lv : levels) {
+                    float dv = (hg[q] - lv) / len;                      // 離這一層的邊幾個像素（正的在雲裡面）
+                    rim += gauss(dv / 1.2f);                            // 邊上一條細亮線
+                    if (dv > 0f) glow += (float) Math.exp(-dv / 11f);   // 亮邊往雲裡面慢慢淡掉
+                    else shade += (float) Math.exp(dv / 9f);            // 邊的外面：被前面這層擋住，暗一點
+                }
+                add[q] = (rim + 0.5f * glow) * lit * fall;
+                mul[q] = (1f - 0.3f * Math.min(1f, shade) * lit) * (1f + 0.25f * Math.min(1f, glow) * (lit - 0.4f));
+            }
+        }
+        for (int q = 0; q < W * H; q++) {
+            if (mul[q] == 0f) continue;
+            float a = add[q] * 0.5f, cr = col[q * 3], cg = col[q * 3 + 1], cb = col[q * 3 + 2], w = 0.22f * (0.3f * cr + 0.5f * cg + 0.2f * cb);
+            // 亮邊：這一帶雲的顏色，往白色靠一點
+            px[q * 3] = px[q * 3] * mul[q] + a * (cr + w);
+            px[q * 3 + 1] = px[q * 3 + 1] * mul[q] + a * (cg + w);
+            px[q * 3 + 2] = px[q * 3 + 2] * mul[q] + a * (cb + w);
+        }
+    }
+
     /** 這一點離觀察者多近（0 遠～1 近）：塵埃邊緣最近、空腔裡面最遠。視差照這個分層。[u]/[v]＝畫面座標 0～1。 */
     static float depth(float u, float v) {
         float x = u * ASPECT, y = v;
@@ -56,7 +97,7 @@ final class NebulaTex {
 
     /** 生成整張貼圖（RGB，第一列是畫面上緣）。要在背景執行緒跑。 */
     static byte[] build() {
-        float[] px = new float[W * H * 3];
+        float[] px = new float[W * H * 3], hg = new float[W * H], col = new float[W * H * 3];
         for (int j = 0; j < H; j++) {
             for (int i = 0; i < W; i++) {
                 float u = -MARGIN + (i + 0.5f) / W * (1f + 2f * MARGIN), v = -MARGIN + (j + 0.5f) / H * (1f + 2f * MARGIN);
@@ -104,8 +145,16 @@ final class NebulaTex {
                 px[p] = 0.006f + r;
                 px[p + 1] = 0.01f + g;
                 px[p + 2] = 0.03f + b;
+                // 雲的「高度」：大團的起伏加上細的皺褶，下面拿它的等高線當雲的邊
+                hg[j * W + i] = 0.8f * fbm(qx * 2.1f, qy * 2.1f, 4, 212) + 0.2f * d;
+                // 這個位置的雲是什麼顏色（不看濃淡），亮邊用它上色；沿著邊有的地方亮、有的地方斷掉
+                float gate = smooth(0.34f, 0.6f, fbm(x * 3.1f + 7f, y * 3.1f, 3, 213)) * keep;
+                col[p] = gate * (mBlue * 0.16f + mOrange * 1f + mRed * 1f + mPurple * 0.5f + inside * 0.4f);
+                col[p + 1] = gate * (mBlue * 0.55f + mOrange * 0.5f + mRed * 0.12f + mPurple * 0.2f + inside * 0.8f);
+                col[p + 2] = gate * (mBlue * 1f + mOrange * 0.1f + mRed * 0.22f + mPurple * 1f + inside * 1f);
             }
         }
+        rimLight(px, hg, col);
         // 很遠的暗星烤進貼圖（跟著星雲一起動）；亮的星由背景另外畫
         for (int s = 0; s < 3200; s++) {
             int i = 1 + (int) (BgNoise.hash(s, 7, 301) * (W - 2)), j = 1 + (int) (BgNoise.hash(s, 11, 302) * (H - 2));
