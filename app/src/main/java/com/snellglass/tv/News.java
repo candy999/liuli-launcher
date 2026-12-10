@@ -145,9 +145,9 @@ final class News {
             new Src("林業保育署", "台灣", "政府公告・農業部林業及自然保育署", "https://www.forest.gov.tw/data/rss//0004546", false).know().every(180),
             new Src("聯合國新聞・衛生", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/health/feed/rss.xml", true).know().every(120),
             new Src("聯合國新聞・氣候", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/climate-change/feed/rss.xml", true).know().every(120),
-            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，只留今天那一則
+            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，留最近七天
             new Src("歷史上的今天", "維基百科", "志工編寫的百科・CC BY-SA", "https://zh.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom", true)
-                    .know().every(720).cap(1).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
+                    .know().every(720).cap(7).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
             new Src("臺北天文館", "台灣", "政府公告・臺北市立天文科學教育館", "https://www.tam.gov.taipei/OpenData.aspx?SN=BEF223EDDC0FDFF2", false).know().every(360).age(120),
             new Src("研之有物", "台灣", "中央研究院・約三週一篇", "https://research.sinica.edu.tw/feed/", false).know().every(720)};
 
@@ -461,7 +461,7 @@ final class News {
             int post = ln.indexOf(" The post ");
             if (post > 0 && ln.indexOf(" appeared first on ", post) > 0) ln = ln.substring(0, post).trim();
             if (ln.isEmpty() || ln.equals(title) || noise(ln)) continue;
-            if (s.cap == 1 && s.sort) ln = holidays(ln);
+            if (s.url.contains("feed=onthisday")) ln = holidays(ln);
             if (ln.isEmpty()) continue;
             if (sb.length() > 0) sb.append('\n');
             sb.append(ln);
