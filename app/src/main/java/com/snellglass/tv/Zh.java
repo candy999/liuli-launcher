@@ -14,7 +14,7 @@ final class Zh {
     private static char[] map;
 
     /** 單字的預設轉法：對照表沒有、或給了台灣不常用的寫法的。 */
-    private static final String FIX = "后後于於并並云雲余餘么麼范範采採丑醜斗鬥伙夥夸誇咸鹹占佔筑築冲衝游遊愿願涂塗杰傑脏髒"
+    private static final String FIX = "后後于於并並云雲余餘么麼范範采採丑醜斗鬥伙夥夸誇咸鹹占佔筑築冲衝游遊愿願涂塗杰傑脏髒圣聖"
             + "台台症症凶凶芸芸";
 
     /** 整個詞照這裡的寫法（左簡右繁，字數一樣），蓋過單字的結果。 */

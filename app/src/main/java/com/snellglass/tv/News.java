@@ -89,6 +89,7 @@ final class News {
     }
 
     static final String ZH = "中文";
+    private static final String BROWSER = "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
     static final Src[] SRC = {
             // 排序：從台灣往外，東亞 → 大洋洲 → 歐洲（由東往西）→ 美洲；同一國先中文、再英文、再當地語言。
@@ -136,6 +137,18 @@ final class News {
             new Src("FactCheck.org", "美國", "事實查核・大學非營利", "https://www.factcheck.org/feed/", "English"),
             new Src("CBC News", "加拿大", "公共媒體", "https://www.cbc.ca/webfeed/rss/rss-topstories", "English"),
             new Src("Radio-Canada", "加拿大", "公共媒體", "https://ici.radio-canada.ca/rss/4159", "Français"),
+            // ---- 外語的科學、太空、自然：跟其他外語來源一樣預設不訂閱。挑的標準：報導而不是評論、沒有業配、文章不用付費就能讀。
+            new Src("NASA 每日天文圖", "美國", "美國政府機構・科學", "https://science.nasa.gov/feed/apod-basic/", "English").every(360),
+            new Src("Quanta Magazine", "美國", "非營利・基金會出資・科學", "https://www.quantamagazine.org/feed/", "English").every(360),
+            new Src("Science News", "美國", "非營利學會 AAAS 的期刊新聞部", "https://www.science.org/rss/news_current.xml", "English").every(60),
+            new Src("Smithsonian Magazine", "美國", "國家博物館機構的雜誌・歷史與自然", "https://www.smithsonianmag.com/rss/latest_articles/", "English").every(60),
+            // 這三家只給「Mozilla/5.0」會回 403
+            new Src("Mongabay", "美國", "非營利・基金會與捐款・環境", "https://news.mongabay.com/feed/", "English").every(60).ua(BROWSER),
+            new Src("Eos", "美國", "非營利學會 AGU・地球科學", "https://eos.org/feed", "English").every(120).ua(BROWSER),
+            new Src("ESA", "歐洲", "歐洲太空總署・多國政府機構", "https://www.esa.int/rss/latest-news-homepage.rss", "English").every(120),
+            new Src("sorae", "日本", "民營網站・廣告・宇宙", "https://sorae.info/feed", "日本語").every(60),
+            new Src("Deutschlandfunk Wissen", "德國", "公共廣播・科學", "https://www.deutschlandfunk.de/wissen-106.rss", "Deutsch").every(60),
+            new Src("CNRS Le Journal", "法國", "國家科學研究中心", "https://lejournal.cnrs.fr/rss", "Français").every(360),
             // ---- 知識與自然：不是每天的新聞，是科學、生態、公衛的報導。預設訂閱一週有三篇以上的。
             new Src("科技新報", "台灣", "科技媒體・自然科學版", "https://technews.tw/category/natural-science/feed/", false).know(),
             new Src("CASE 報科學", "台灣", "臺灣大學科學教育發展中心", "https://case.ntu.edu.tw/blog/?feed=rss2", false).know().every(120).slow(),
@@ -145,9 +158,9 @@ final class News {
             new Src("林業保育署", "台灣", "政府公告・農業部林業及自然保育署", "https://www.forest.gov.tw/data/rss//0004546", false).know().every(180),
             new Src("聯合國新聞・衛生", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/health/feed/rss.xml", true).know().every(120),
             new Src("聯合國新聞・氣候", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/climate-change/feed/rss.xml", true).know().every(120),
-            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，留最近七天
+            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，最多留三十天（來源給幾天就幾天）
             new Src("歷史上的今天", "維基百科", "志工編寫的百科・CC BY-SA", "https://zh.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom", true)
-                    .know().every(720).cap(7).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
+                    .know().every(720).cap(30).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
             new Src("臺北天文館", "台灣", "政府公告・臺北市立天文科學教育館", "https://www.tam.gov.taipei/OpenData.aspx?SN=BEF223EDDC0FDFF2", false).know().every(360).age(120),
             new Src("研之有物", "台灣", "中央研究院・約三週一篇", "https://research.sinica.edu.tw/feed/", false).know().every(720)};
 
@@ -193,15 +206,15 @@ final class News {
         }
     }
 
-    private static final int PER = 6;
+    private static final int PER = 7;
     private final Item[][] bySrc = new Item[SRC.length][];
     private final long[] at = new long[SRC.length];
-    /** 每家要幾則（預設 6，新聞頁往下按到底每次再加 6）；done＝那一家的 RSS 已經給到底了。 */
+    /** 每家要幾則（預設 PER，新聞頁往下按到底每次再加 PER）；done＝那一家的 RSS 已經給到底了。 */
     private final int[] want = new int[SRC.length];
     private final boolean[] done = new boolean[SRC.length];
     private static final int MAX = 60;
 
-    /** 這一家再多載 6 則；回傳 false＝已經到底（RSS 就只給這麼多）。 */
+    /** 這一家再多載 PER 則；回傳 false＝已經到底（RSS 就只給這麼多）。 */
     boolean more(int i) {
         if (done[i] || want[i] >= MAX) return false;
         want[i] = Math.max(PER, want[i]) + PER;
