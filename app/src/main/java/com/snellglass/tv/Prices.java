@@ -22,6 +22,10 @@ import java.util.regex.Pattern;
  */
 final class Prices {
     static final int VEG = 0, FRUIT = 1, MEAT = 2;
+    /** RICE＝店裡賣的白米（列在「米」那一頁）；RICE_UP＝同一種米的上游：糧商批發的白米、農民賣的稻穀，只畫在明細裡。 */
+    static final int RICE = 3, RICE_UP = 4;
+    /** 來源欄位的字尾、分頁上的名字。 */
+    static final String[] RICE_KEYS = {"japt", "tsait", "sangt", "glutrt", "glutlt"};
     private static final int KEEP = 760;            // 每樣留大約兩年
 
     static final class Item {
@@ -99,6 +103,49 @@ final class Prices {
             float[] o = java.util.Arrays.copyOfRange(which == 0 ? lo : hi, from, day.length);
             for (float f : o) if (f <= 0f) return null;
             return o;
+        }
+
+        /** 拿掉這一天（之前存過、現在判定不該算的）。 */
+        synchronized void drop(int d) {
+            int i = java.util.Arrays.binarySearch(day, d), n = day.length;
+            if (i < 0) return;
+            int[] nd = new int[n - 1];
+            System.arraycopy(day, 0, nd, 0, i);
+            System.arraycopy(day, i + 1, nd, i, n - 1 - i);
+            float[][] src = {val, lo, hi}, dst = new float[3][n - 1];
+            for (int k = 0; k < 3; k++) {
+                System.arraycopy(src[k], 0, dst[k], 0, i);
+                System.arraycopy(src[k], i + 1, dst[k], i, n - 1 - i);
+            }
+            day = nd;
+            val = dst[0];
+            lo = dst[1];
+            hi = dst[2];
+        }
+
+        /** 這一天的價格；沒有就是 0。 */
+        synchronized float at(int d) {
+            int i = java.util.Arrays.binarySearch(day, d);
+            return i < 0 ? 0f : val[i];
+        }
+
+        /** 別的東西在「我的 span(days) 那幾天」的價格，一點對一點；那天沒有的填 NaN。全部都沒有回 null。 */
+        float[] alignedTo(Item ref, int days) {
+            int[] dd;
+            synchronized (ref) {
+                if (ref.day.length == 0) return null;
+                int from = 0, cut = ref.day[ref.day.length - 1] - days;
+                if (days > 0) while (from < ref.day.length - 1 && ref.day[from] <= cut) from++;
+                dd = java.util.Arrays.copyOfRange(ref.day, from, ref.day.length);
+            }
+            float[] o = new float[dd.length];
+            int got = 0;
+            for (int i = 0; i < dd.length; i++) {
+                float v = at(dd[i]);
+                o[i] = v > 0f ? v : Float.NaN;
+                if (v > 0f) got++;
+            }
+            return got >= 2 ? o : null;
         }
 
         /** span(days) 每一點是哪一天（「12/9」）。 */
@@ -223,6 +270,22 @@ final class Prices {
             new Item(FRUIT, "strawberry", "草莓", JIN, "冬春限定，單價最高的水果之一。", "45"),
             new Item(FRUIT, "plum", "李子", JIN, "春夏才有。", "N3", "N0", "N4"),
             new Item(FRUIT, "cherry", "櫻桃", JIN, "全部是進口的，夏天美國、冬天智利。", "839"),
+            // ---- 米（農業部糧價：20 個縣市每天各報一個價，取平均）
+            new Item(RICE, "rice_japt", "蓬萊米", JIN, "平常吃的白米（稉米），壽司米也是這一類。", "pt_1japt"),
+            new Item(RICE, "rice_tsait", "在來米", JIN, "硬秈米，黏性低；蘿蔔糕、碗粿、米苔目、米粉用它。", "pt_1tsait"),
+            new Item(RICE, "rice_sangt", "軟秈米", JIN, "長粒的秈米，但口感接近蓬萊米；報價的縣市比較少。", "pt_1sangt"),
+            new Item(RICE, "rice_glutrt", "圓糯米", JIN, "湯圓、麻糬、年糕、甜米糕、釀酒用它；冬至和過年前需求最高。", "pt_1glutrt"),
+            new Item(RICE, "rice_glutlt", "長糯米", JIN, "粽子、油飯、米糕、飯糰用它；端午節前需求最高。", "pt_1glutlt"),
+            new Item(RICE_UP, "rice_japt_w", "蓬萊米批發", JIN, "", "pt_2japt"),
+            new Item(RICE_UP, "rice_tsait_w", "在來米批發", JIN, "", "pt_2tsait"),
+            new Item(RICE_UP, "rice_sangt_w", "軟秈米批發", JIN, "", "pt_2sangt"),
+            new Item(RICE_UP, "rice_glutrt_w", "圓糯米批發", JIN, "", "pt_2glutrt"),
+            new Item(RICE_UP, "rice_glutlt_w", "長糯米批發", JIN, "", "pt_2glutlt"),
+            new Item(RICE_UP, "rice_japt_p", "蓬萊稻穀", JIN, "", "pt_4japt"),
+            new Item(RICE_UP, "rice_tsait_p", "在來稻穀", JIN, "", "pt_4tsait"),
+            new Item(RICE_UP, "rice_sangt_p", "軟秈稻穀", JIN, "", "pt_4sangt"),
+            new Item(RICE_UP, "rice_glutrt_p", "圓糯稻穀", JIN, "", "pt_4glutrt"),
+            new Item(RICE_UP, "rice_glutlt_p", "長糯稻穀", JIN, "", "pt_4glutlt"),
             new Item(MEAT, "egg", "雞蛋", "元／台斤", "最貼近日常的物價指標；禽流感、飼料、天氣熱都會影響，缺蛋時最先反映。這是產地價。", "雞蛋"),
             new Item(MEAT, "pig", "毛豬", KG, "國人吃最多的肉。這是全臺肉品市場的拍賣均價（活體），疫情、節日前後、飼料成本都會反映。", "毛豬"),
             new Item(MEAT, "broiler", "白肉雞", KG, "便當、速食、炸雞的原料，是外食成本的基準。台北市家禽批發市場的價格（活體）。", "白肉雞總貨"),
@@ -241,8 +304,8 @@ final class Prices {
     volatile boolean tried;
     private File dir;
     private boolean loaded;
-    private long moaAt, naifAt, fishAt, eggAt;        // 上次「抓成功」的時間（System.currentTimeMillis）
-    private long moaTry, naifTry, fishTry, eggTry;    // 上次嘗試的時間
+    private long moaAt, naifAt, fishAt, eggAt, riceAt;        // 上次「抓成功」的時間（System.currentTimeMillis）
+    private long moaTry, naifTry, fishTry, eggTry, riceTry;    // 上次嘗試的時間
     /** 蔬果行情已經問到哪一天（那天有沒有交易都算問過）。 */
     private int moaDone;
 
@@ -319,6 +382,7 @@ final class Prices {
                         eggAt = Long.parseLong(p[4]);
                     }
                     if (!old && p.length > 5) moaDone = Integer.parseInt(p[5]);
+                    if (!old && p.length > 6) riceAt = Long.parseLong(p[6]);
                     continue;
                 }
                 Item it = p.length == (old ? 3 : 6) ? find(p[0]) : null;
@@ -357,7 +421,7 @@ final class Prices {
     private void save() {
         try {
             if (dir == null) return;
-            StringBuilder sb = new StringBuilder("#|").append(moaAt).append('|').append(naifAt).append('|').append(fishAt).append('|').append(eggAt).append('|').append(moaDone);
+            StringBuilder sb = new StringBuilder("#|").append(moaAt).append('|').append(naifAt).append('|').append(fishAt).append('|').append(eggAt).append('|').append(moaDone).append('|').append(riceAt);
             for (Item it : items) synchronized (it) {
                 if (it.day.length == 0) continue;
                 sb.append('\n').append(it.key).append('|').append(it.variety).append('|').append(it.loMkt).append('|').append(it.hiMkt).append('|').append(it.markets).append('|');
@@ -410,6 +474,10 @@ final class Prices {
                 eggTry = now;
                 did = true;
                 if (ok = egg()) eggAt = now;
+            } else if (due(find("rice_japt").lastDay(), riceAt, riceTry)) {
+                riceTry = now;
+                did = true;
+                if (ok = rice()) riceAt = now;
             }
         } catch (Throwable ignored) {
         }
@@ -673,6 +741,75 @@ final class Prices {
     }
 
     /** 雞蛋產地價：農業部開放資料。這台主機常常整台連不上，連不上就留著上次的。 */
+    /**
+     * 農業部的糧價：20 個縣市每天各一筆，五種米各有三個價——白米零售（元／公斤）、白米躉售和稻穀（元／百公斤）。
+     * 一次拿最近 35 天，各縣市有報價的取平均，全部換成元／台斤；零售和批發另外記下最貴和最便宜的縣市。
+     */
+    private boolean rice() {
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(read(open("https://data.moa.gov.tw/Service/OpenData/FromM/RicepriceData.aspx?$top=700")));
+            // 日序 → 那一天的各縣市
+            java.util.TreeMap<Integer, ArrayList<org.json.JSONObject>> by = new java.util.TreeMap<>();
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                String[] p = o.optString("pt_date_day").trim().split("[^0-9]+");
+                if (p.length < 3) continue;
+                int d = dayOf(Integer.parseInt(p[0]) + 1911, Integer.parseInt(p[1]), Integer.parseInt(p[2]));
+                ArrayList<org.json.JSONObject> l = by.get(d);
+                if (l == null) by.put(d, l = new ArrayList<>());
+                l.add(o);
+            }
+            int got = 0;
+            for (Item it : items) {
+                if (it.group != RICE && it.group != RICE_UP) continue;
+                final String f = it.codes[0];
+                final float k = f.startsWith("pt_1") ? PER_JIN : PER_JIN / 100f;
+                // 當天還沒報齊的日子（例如今天只有一半的縣市）先不算：縣市組合不一樣，平均會假跳動。稻穀本來就只有少數縣市有，不管。
+                int full = 0;
+                if (!f.startsWith("pt_4")) for (ArrayList<org.json.JSONObject> l : by.values()) {
+                    int n = 0;
+                    for (org.json.JSONObject o : l) if (o.optDouble(f, 0) > 0) n++;
+                    full = Math.max(full, n);
+                }
+                for (java.util.Map.Entry<Integer, ArrayList<org.json.JSONObject>> e : by.entrySet()) {
+                    int n = 0;
+                    for (org.json.JSONObject o : e.getValue()) if (o.optDouble(f, 0) > 0) n++;
+                    if (n < full * 0.8f) it.drop(e.getKey());          // 之前存過、現在看來沒報齊的
+                }
+                for (java.util.Map.Entry<Integer, ArrayList<org.json.JSONObject>> e : by.entrySet()) {
+                    float sum = 0f, lo = Float.MAX_VALUE, hi = 0f;
+                    String loM = "", hiM = "";
+                    int n = 0;
+                    for (org.json.JSONObject o : e.getValue()) {
+                        float v = (float) o.optDouble(f, 0) * k;
+                        if (!(v > 0f)) continue;
+                        sum += v;
+                        n++;
+                        if (v < lo) {
+                            lo = v;
+                            loM = o.optString("name").trim();
+                        }
+                        if (v > hi) {
+                            hi = v;
+                            hiM = o.optString("name").trim();
+                        }
+                    }
+                    if (n == 0 || n < full * 0.8f) continue;
+                    it.put(e.getKey(), Math.round(sum / n * 10f) / 10f, Math.round(lo * 10f) / 10f, Math.round(hi * 10f) / 10f);
+                    got++;
+                    if (e.getKey() >= it.lastDay()) synchronized (it) {
+                        it.loMkt = loM;
+                        it.hiMkt = hiM;
+                        it.markets = n;
+                    }
+                }
+            }
+            return got > 0;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
     private boolean egg() {
         try {
             org.json.JSONArray a = new org.json.JSONArray(Feeds.get("https://data.moa.gov.tw/Service/OpenData/FromM/PoultryTransBoiledChickenData.aspx?$top=40"));

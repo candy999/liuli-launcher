@@ -1715,6 +1715,11 @@ final class Screens {
             float[] chart;
             /** 和 chart 一點對一點的下緣與上緣：在線的後面畫一條色帶（各市場最低到最高）。 */
             float[] bandLo, bandHi;
+            /** 和 chart 一點對一點的其他線（NaN＝那一點沒有），畫得比主線淡；顏色在 MOREC。 */
+            float[][] more;
+            /** 一層一層疊上去的價格（例如稻穀 → 批發 → 零售）：{名稱, 說明}，值在 stepV；畫成越來越長的橫條。 */
+            String[][] steps;
+            float[] stepV;
             /** 堆疊圖：[類別][天] 的佔比（%），每天加起來 100；hl＝要凸顯哪一類。 */
             float[][] stack;
             int hl = -1;
@@ -2792,7 +2797,7 @@ final class Screens {
             final String[] ps = {"農業部開放資料・全台批發市場", "農業部開放資料・全台批發市場", "中央畜產會、漁業署（台北魚市）、農業部"};
             // 右邊放說明的地方只有三四行：提醒寫短一點，接在「為什麼看它」後面
             final String[] pnote = {"全台批發市場照交易量加權的均價，不是零售價。", "全台批發市場照交易量加權的均價，不是零售價。", "不是零售價。"};
-            Tab[] pt = new Tab[4];
+            Tab[] pt = new Tab[5];
             for (int g = 0; g < 3; g++) {
                 int newest = pr.lastDay(g);
                 Tab t = pt[g] = new Tab(pn[g], ps[g] + (newest > 0 ? "・最新 " + Prices.md(newest) : "") + "・每天更新一次");
@@ -2853,6 +2858,57 @@ final class Screens {
                 }
                 if (rows == 0 && g != Prices.MEAT) t.add(pr.tried ? "暫時抓不到" : "讀取中…", "", "", FAINT);
             }
+            // 米：零售價當主角，明細裡畫出稻穀 → 批發 → 零售一層一層加上去的價格
+            {
+                final Prices.Item ref = pr.find("rice_japt");
+                int newest = ref.lastDay();
+                Tab t = pt[4] = new Tab("米", "農業部糧價・各縣市平均" + (newest > 0 ? "・最新 " + Prices.md(newest) : "") + "・每天更新一次");
+                int rows = 0;
+                for (String rk : Prices.RICE_KEYS) {
+                    final Prices.Item it = pr.find("rice_" + rk), wh = pr.find("rice_" + rk + "_w"), pd = pr.find("rice_" + rk + "_p");
+                    float last = it.last(), prev = it.prev();
+                    int ld = it.lastDay();
+                    if (last <= 0f || ld < newest - 10) continue;
+                    double df = prev > 0f ? last - prev : 0;
+                    Row r = t.add(it.name, "零售・" + Prices.md(ld), nd(last, 1) + (prev > 0f && df != 0 ? "　" + (df > 0 ? "▲" : "▼") + nd(Math.abs(df), 1) : ""), prev > 0f ? tone(df) : SOFT);
+                    rows++;
+                    r.d.big = nd(last, 1);
+                    r.d.unit = it.unit + "・店裡的零售價";
+                    // 上游的價：只拿最近十天內有報的（稻穀常常只有產季才有）
+                    float w = wh.lastDay() >= ld - 10 ? wh.last() : 0f, p = pd.lastDay() >= ld - 10 ? pd.last() : 0f;
+                    r.d.steps = new String[][]{{"農民賣的稻穀"}, {"糧商批發的白米"}, {"店裡賣的白米"}};
+                    r.d.stepV = new float[]{p, w, last};
+                    final int sp = it.day.length > 45 ? 90 : 30;
+                    float[] h = it.span(sp);
+                    final int ln = it.day.length - 1;
+                    if (ln >= 0 && it.hi[ln] > 0f && it.markets > 1) r.d.st("最貴的縣市", it.hiMkt + " " + nd(it.hi[ln], 1) + " 元").st("最便宜的縣市", it.loMkt + " " + nd(it.lo[ln], 1) + " 元");
+                    if (h.length >= 2) {
+                        float lo = h[0], hi = h[0], sum = 0f;
+                        for (float x : h) {
+                            lo = Math.min(lo, x);
+                            hi = Math.max(hi, x);
+                            sum += x;
+                        }
+                        r.d.graph = true;
+                        r.d.chart = h;
+                        r.d.ax(it.unit, "日期", it.spanDays(sp));
+                        r.d.more = new float[][]{wh.alignedTo(it, sp), pd.alignedTo(it, sp)};
+                        r.d.bandLo = it.spanRange(sp, 0);
+                        r.d.bandHi = r.d.bandLo == null ? null : it.spanRange(sp, 1);
+                        if (r.d.bandLo == null || r.d.bandHi == null || r.d.bandLo.length != h.length || r.d.bandHi.length != h.length) r.d.bandLo = r.d.bandHi = null;
+                        r.d.cap = Prices.md(it.firstDay(sp)) + " 到 " + Prices.md(ld) + "・白線零售" + (r.d.more[0] != null ? "、金線批發" : "") + (r.d.more[1] != null ? "、綠線稻穀" : "")
+                                + (r.d.bandLo != null ? "・色帶是各縣市零售最低到最高" : "");
+                        r.d.st("零售這段期間最高", nd(hi, 1) + " 元").st("最低", nd(lo, 1) + " 元");
+                    } else {
+                        r.d.graph = true;
+                        r.d.cap = "走勢從今天開始累積，資料存在這台電視裡";
+                    }
+                    if (w > 0f && last > 0f) r.d.st("批發到零售", "+" + sg((last - w) / w * 100.0, 0).replace("+", "") + "%");
+                    r.d.st("報價的縣市", it.markets + " 個");
+                    r.d.text = it.why + "稻穀碾成白米大約只剩七成重量，稻穀價不能直接和白米比。" + (p > 0f ? "" : "這種米最近沒有稻穀報價。");
+                }
+                if (rows == 0) t.add(pr.tried ? "暫時抓不到" : "讀取中…", "", "", FAINT);
+            }
             // 原物料：國際期貨價，領先國內的飼料、麵粉、油、糖價格
             {
                 Tab t = pt[3] = new Tab("原物料", "國際期貨・Yahoo Finance・延遲報價");
@@ -2912,7 +2968,7 @@ final class Screens {
                             : mine.length == 0 && pass == 1 ? home + l.conf.town + "主要靠" + (TownWater.other(home, l.conf.town).isEmpty() ? "河川、地下水或小型水庫" : TownWater.other(home, l.conf.town)) + "供水，這裡列的是全臺主要水庫。" : "";
                 }
             }
-            return new Tab[]{t1, pt[0], pt[1], pt[2], pt[3], t2, t3, t6, t4};        // 災防假、物價四頁（蔬菜、水果、蛋肉水產、原物料）、油價、用電、水庫、統一發票
+            return new Tab[]{t1, pt[0], pt[1], pt[4], pt[2], pt[3], t2, t3, t6, t4};        // 災防假、物價五頁（蔬菜、水果、米、蛋肉水產、原物料）、油價、用電、水庫、統一發票
         }
 
         // ---------------------------------------------------------- 畫
@@ -3044,6 +3100,34 @@ final class Screens {
             return new float[]{x0, x1, y0, y1};
         }
 
+        /** 其他線的顏色：金、綠。 */
+        static final int[] MOREC = {0xE6E8C36A, 0xE68FD694};
+        static final int[] STEPC = {0xE68FD694, 0xE6E8C36A, 0xF2FFFFFF};
+
+        /** 一層一層疊上去的價格：每層一條橫條，長度照價格，右邊寫價格和比上一層多多少。回傳用掉的高度。 */
+        private static float steps(Canvas c, Ctx l, Det d, float x, float y, float w) {
+            float max = 0f;
+            for (float f : d.stepV) max = Math.max(max, f);
+            if (max <= 0f) return 0f;
+            final float lab = 132f, val = 150f, bw = w - lab - val, rh = 21f;
+            float prev = 0f;
+            int row = 0;
+            for (int i = 0; i < d.stepV.length; i++) {
+                float v = d.stepV[i];
+                if (!(v > 0f)) continue;
+                float yy = y + row * rh;
+                ct(c, l, d.steps[i][0], x, yy + 1f, 12.5f, 0, FAINT, Paint.Align.LEFT, lab - 6f);
+                float len = Math.max(6f, bw * v / max), pl = prev > 0f ? bw * prev / max : 0f;
+                // 前一層的長度用淡色，多出來的那一段用這一層的顏色：一眼看出每一手加了多少
+                if (pl > 0f) box(c, l, x + lab, yy + 5f, pl, 10f, 3f, 0x40FFFFFF, false);
+                box(c, l, x + lab + Math.max(0f, pl - 3f), yy + 5f, len - Math.max(0f, pl - 3f), 10f, 3f, STEPC[i % STEPC.length], false);
+                ct(c, l, nd(v, 1) + " 元" + (prev > 0f ? "　+" + nd(v - prev, 1) : ""), x + w, yy, 13.5f, 1, SOFT, Paint.Align.RIGHT, val - 8f);
+                prev = v;
+                row++;
+            }
+            return row * rh + 6f;
+        }
+
         private static void chart(Canvas c, Ctx l, Det d, float x, float y, float w, float h) {
             float u = l.u;
             box(c, l, x, y, w, h, 10f, 0x14FFFFFF, false);
@@ -3107,6 +3191,10 @@ final class Screens {
                     for (float f : d.bandLo) lo = Math.min(lo, f);
                     for (float f : d.bandHi) hi = Math.max(hi, f);
                 }
+                if (d.more != null) for (float[] m : d.more) if (m != null) for (float f : m) if (!Float.isNaN(f)) {
+                    lo = Math.min(lo, f);
+                    hi = Math.max(hi, f);
+                }
                 float pad = (hi - lo) * 0.08f;
                 lo -= pad;
                 hi += pad;
@@ -3130,6 +3218,26 @@ final class Screens {
                 PB.setColor(d.ccol & 0xFFFFFF | 0x33000000);
                 c.drawPath(bp, PB);
             }
+            if (d.more != null) for (int k = 0; k < d.more.length; k++) {
+                float[] m = d.more[k];
+                if (m == null || m.length != v.length) continue;
+                android.graphics.Path mp = new android.graphics.Path();
+                boolean pen = false;
+                for (int i = 0; i < m.length; i++) {
+                    if (Float.isNaN(m[i])) continue;          // 那天沒報價：直接連到下一個有的點
+                    float px = (x0 + (x1 - x0) * i / (m.length - 1)) * u, py = (y1 - (y1 - y0) * Math.max(0f, Math.min(1f, (m[i] - lo) / (hi - lo)))) * u;
+                    if (!pen) mp.moveTo(px, py);
+                    else mp.lineTo(px, py);
+                    pen = true;
+                }
+                PB.setShader(null);
+                PB.setStyle(Paint.Style.STROKE);
+                PB.setStrokeWidth(1.5f * u);
+                PB.setStrokeJoin(Paint.Join.ROUND);
+                PB.setColor(MOREC[k % MOREC.length]);
+                c.drawPath(mp, PB);
+                PB.setStyle(Paint.Style.FILL);
+            }
             android.graphics.Path p = new android.graphics.Path();
             for (int i = 0; i < v.length; i++) {
                 float px = (x0 + (x1 - x0) * i / (v.length - 1)) * u, py = (y1 - (y1 - y0) * Math.max(0f, Math.min(1f, (v[i] - lo) / (hi - lo)))) * u;
@@ -3147,7 +3255,7 @@ final class Screens {
             p.close();
             PB.setStyle(Paint.Style.FILL);
             PB.setColor(d.ccol & 0xFFFFFF | 0x1F000000);
-            if (!band) c.drawPath(p, PB);
+            if (!band && d.more == null) c.drawPath(p, PB);
             if (d.base > 0) {
                 float py = (y1 - (y1 - y0) * (((float) d.base - lo) / (hi - lo))) * u;
                 PB.setColor(0x55FFFFFF);
@@ -3213,6 +3321,7 @@ final class Screens {
                 box(c, l, PX, y + 4f, Math.max(8f, PW * Math.min(1f, d.gauge)), 8f, 4f, d.gauge > 0.85f ? GOLD : 0xE6FFFFFF, false);
                 y += 24f;
             }
+            if (d.steps != null && d.stepV != null) y += steps(c, l, d, PX, y, PW);
             float hintH = d.hint.isEmpty() ? 0f : 26f;
             int ns = d.stats.size(), srows = (ns + 1) / 2;
             float statH = srows * 22f + (srows > 0 ? 8f : 0f);

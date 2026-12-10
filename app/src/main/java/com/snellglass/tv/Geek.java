@@ -799,7 +799,7 @@ final class Geek {
             java.util.ArrayList<Prices.Item> mv = new java.util.ArrayList<>();
             int newest = 0;
             for (Prices.Item it : pr.items) newest = Math.max(newest, it.lastDay());
-            for (Prices.Item it : pr.items) if (it.last() > 0f && it.lastDay() >= newest - 6) mv.add(it);
+            for (Prices.Item it : pr.items) if (it.group != Prices.RICE_UP && it.last() > 0f && it.lastDay() >= newest - 6) mv.add(it);
             java.util.Collections.sort(mv, (a, b2) -> Float.compare(Math.abs(b2.pct()), Math.abs(a.pct())));
             if (!mv.isEmpty()) {
                 cr = new Life.Crop[Math.min(24, mv.size())];
