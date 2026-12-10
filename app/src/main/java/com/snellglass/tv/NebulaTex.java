@@ -7,7 +7,7 @@ package com.snellglass.tv;
  * 這個類別只用純 Java（不碰 Android），可以在電腦上單獨跑出圖來調。
  */
 final class NebulaTex {
-    static final int W = 768, H = 432;
+    static final int W = 1152, H = 648;
     /** 貼圖比畫面四邊各多出這個比例，視差移動時邊緣不露空。 */
     static final float MARGIN = 0.06f;
     private static final float ASPECT = 16f / 9f, BX = 0.95f, BY = 0.5f, BR = 0.25f;
@@ -46,43 +46,72 @@ final class NebulaTex {
     }
 
     /**
-     * 雲邊的高光與層次。真的星雲是一層一層的雲，被空腔裡的年輕恆星從側面照亮：朝著光的那一側邊緣特別亮
-     *（電離前緣），背光的那一側暗下去，後面的雲被前面的雲擋住。這裡把雲的高度切成幾層等高線，
-     * 每一層朝光的邊緣加一條細亮邊、邊緣後面壓暗一點，疊起來就有前後層次。
+     * 雲的立體感與亮邊。星雲是一團一團蓬鬆的雲，被空腔裡的年輕恆星從側面照亮：
+     * 朝著光的那一面整片比較亮、背光的那一面暗下去（柔和的明暗，雲才有體積）；
+     * 只有少數幾道正對著光的邊緣（電離前緣）有一條亮邊，亮邊往雲裡面慢慢暈開，邊的外側被前面的雲擋住暗一點。
      */
     private static void rimLight(float[] px, float[] hg, float[] col) {
-        final float[] levels = {0.38f, 0.46f, 0.54f, 0.62f};
-        float[] add = new float[W * H], mul = new float[W * H];
-        for (int j = 1; j < H - 1; j++) {
-            for (int i = 1; i < W - 1; i++) {
-                int q = j * W + i;
-                float gx = (hg[q + 1] - hg[q - 1]) * 0.5f, gy = (hg[q + W] - hg[q - W]) * 0.5f, len = (float) Math.sqrt(gx * gx + gy * gy);
-                mul[q] = 1f;
-                if (len < 1e-5f) continue;
-                // 雲面朝外的方向（往高度低的那邊）和「往光源」的方向有多一致
-                float u = -MARGIN + (i + 0.5f) / W * (1f + 2f * MARGIN), v = -MARGIN + (j + 0.5f) / H * (1f + 2f * MARGIN);
-                float lx = BX - u * ASPECT, ly = BY - v, ld = (float) Math.sqrt(lx * lx + ly * ly) + 1e-4f;
-                float facing = (-gx / len) * (lx / ld) + (-gy / len) * (ly / ld);
-                // 離光源越遠越弱，但保留一點（畫面邊緣的雲也要有邊）
-                float fall = 0.4f + 0.6f / (1f + (ld / 0.55f) * (ld / 0.55f));
-                float lit = sat(facing * 0.8f + 0.2f), rim = 0f, glow = 0f, shade = 0f;
-                for (float lv : levels) {
-                    float dv = (hg[q] - lv) / len;                      // 離這一層的邊幾個像素（正的在雲裡面）
-                    rim += gauss(dv / 1.2f);                            // 邊上一條細亮線
-                    if (dv > 0f) glow += (float) Math.exp(-dv / 11f);   // 亮邊往雲裡面慢慢淡掉
-                    else shade += (float) Math.exp(dv / 9f);            // 邊的外面：被前面這層擋住，暗一點
+        final float[] levels = {0.44f, 0.56f};
+        final float sc = W / 768f;   // 寬度是照 768 寬的貼圖定的
+        final int o = Math.round(4f * sc);
+        rows(o, H - o, (j0, j1) -> {
+            for (int j = j0; j < j1; j++) {
+                for (int i = o; i < W - o; i++) {
+                    int q = j * W + i;
+                    float u = -MARGIN + (i + 0.5f) / W * (1f + 2f * MARGIN), v = -MARGIN + (j + 0.5f) / H * (1f + 2f * MARGIN);
+                    float lx = BX - u * ASPECT, ly = BY - v, ld = (float) Math.sqrt(lx * lx + ly * ly) + 1e-4f;
+                    lx /= ld;
+                    ly /= ld;
+                    // 離光源越遠越弱
+                    float fall = 0.25f + 0.75f / (1f + (ld / 0.5f) * (ld / 0.5f));
+                    // 柔和的明暗：隔遠一點取斜率，只看大團的起伏
+                    float sx = hg[q + o] - hg[q - o], sy = hg[q + o * W] - hg[q - o * W];
+                    float shadeSoft = Math.max(-1f, Math.min(1f, -(sx * lx + sy * ly) * 26f));
+                    float mul = 1f + 0.6f * shadeSoft * fall;
+                    float a = 0f;
+                    float gx = (hg[q + 1] - hg[q - 1]) * 0.5f, gy = (hg[q + W] - hg[q - W]) * 0.5f, len = (float) Math.sqrt(gx * gx + gy * gy);
+                    if (len > 1e-6f) {
+                        float lit = sat(-(gx * lx + gy * ly) / len * 1.3f - 0.3f), rim = 0f, glow = 0f, shade = 0f;   // 只有正對著光的邊
+                        if (lit > 0f) {
+                            for (float lv : levels) {
+                                float dv = (hg[q] - lv) / (len * sc);               // 離這一層的邊多遠（正的在雲裡面）
+                                rim += gauss(dv / 1.1f);
+                                if (dv > 0f) glow += (float) Math.exp(-dv / 28f);
+                                else shade += (float) Math.exp(dv / 10f);
+                            }
+                            a = (0.4f * rim + 0.5f * Math.min(1f, glow)) * lit * fall * 0.85f;
+                            mul *= 1f - 0.22f * Math.min(1f, shade) * lit;
+                        }
+                    }
+                    float cr = col[q * 3], cg = col[q * 3 + 1], cb = col[q * 3 + 2], w = 0.2f * (0.3f * cr + 0.5f * cg + 0.2f * cb);
+                    px[q * 3] = px[q * 3] * mul + a * (cr + w);
+                    px[q * 3 + 1] = px[q * 3 + 1] * mul + a * (cg + w);
+                    px[q * 3 + 2] = px[q * 3 + 2] * mul + a * (cb + w);
                 }
-                add[q] = (rim + 0.5f * glow) * lit * fall;
-                mul[q] = (1f - 0.3f * Math.min(1f, shade) * lit) * (1f + 0.25f * Math.min(1f, glow) * (lit - 0.4f));
             }
+        });
+    }
+
+    private interface Rows {
+        void run(int j0, int j1);
+    }
+
+    /** 把第 [from]～[to] 列分給幾條執行緒算（每一列只寫自己的資料）。 */
+    private static void rows(int from, int to, Rows body) {
+        final int n = Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() - 1));
+        Thread[] th = new Thread[n];
+        for (int t = 0; t < n; t++) {
+            final int j0 = from + (to - from) * t / n, j1 = from + (to - from) * (t + 1) / n;
+            th[t] = new Thread(() -> body.run(j0, j1), "nebula-rows");
+            th[t].setPriority(Thread.MIN_PRIORITY);
+            th[t].start();
         }
-        for (int q = 0; q < W * H; q++) {
-            if (mul[q] == 0f) continue;
-            float a = add[q] * 0.5f, cr = col[q * 3], cg = col[q * 3 + 1], cb = col[q * 3 + 2], w = 0.22f * (0.3f * cr + 0.5f * cg + 0.2f * cb);
-            // 亮邊：這一帶雲的顏色，往白色靠一點
-            px[q * 3] = px[q * 3] * mul[q] + a * (cr + w);
-            px[q * 3 + 1] = px[q * 3 + 1] * mul[q] + a * (cg + w);
-            px[q * 3 + 2] = px[q * 3 + 2] * mul[q] + a * (cb + w);
+        for (Thread t : th) {
+            try {
+                t.join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
@@ -95,10 +124,37 @@ final class NebulaTex {
         return sat(0.3f + 0.55f * fbm(x * 1.1f, y * 1.1f, 2, 231) + 0.35f * halo - 0.45f * inside);
     }
 
+    /** 取得貼圖：算過一次就存在快取資料夾，之後直接讀檔。畫法有改就換檔名。要在背景執行緒跑。 */
+    static byte[] load(java.io.File dir) {
+        java.io.File f = dir == null ? null : new java.io.File(dir, "nebula-4-" + W + "x" + H + ".rgb");
+        if (f != null && f.length() == W * H * 3) {
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
+                byte[] d = new byte[W * H * 3];
+                in.readFully(d);
+                return d;
+            } catch (java.io.IOException e) {
+                // 讀不到就重算
+            }
+        }
+        byte[] d = build();
+        if (f != null) {
+            java.io.File tmp = new java.io.File(dir, f.getName() + ".tmp");
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmp)) {
+                out.write(d);
+            } catch (java.io.IOException e) {
+                tmp.delete();
+                return d;
+            }
+            if (!tmp.renameTo(f)) tmp.delete();
+        }
+        return d;
+    }
+
     /** 生成整張貼圖（RGB，第一列是畫面上緣）。要在背景執行緒跑。 */
     static byte[] build() {
-        float[] px = new float[W * H * 3], hg = new float[W * H], col = new float[W * H * 3];
-        for (int j = 0; j < H; j++) {
+        final float[] px = new float[W * H * 3], hg = new float[W * H], col = new float[W * H * 3];
+        rows(0, H, (j0, j1) -> {
+          for (int j = j0; j < j1; j++) {
             for (int i = 0; i < W; i++) {
                 float u = -MARGIN + (i + 0.5f) / W * (1f + 2f * MARGIN), v = -MARGIN + (j + 0.5f) / H * (1f + 2f * MARGIN);
                 float x = u * ASPECT, y = v;
@@ -135,6 +191,10 @@ final class NebulaTex {
                 float dn = ridge(qx * 5f + 3f, qy * 5f, 5, 260);
                 dn = dn * dn * dn;
                 float dust = sat(dn * dn * 7f * (0.1f + 0.9f * halo * (1f - inside) + 0.6f * mOrange));
+                // 更細的塵埃絲
+                float dn2 = ridge(qx * 11f + 1f, qy * 11f, 4, 261);
+                dn2 = dn2 * dn2 * dn2;
+                dust += dn2 * dn2 * 4f * (0.06f + 0.7f * halo * (1f - inside) + 0.5f * mOrange + 0.3f * mBlue * dc + 0.3f * mRed * redN);
                 dust = Math.min(0.94f, dust);
                 float keep = 1f - dust;
 
@@ -146,17 +206,18 @@ final class NebulaTex {
                 px[p + 1] = 0.01f + g;
                 px[p + 2] = 0.03f + b;
                 // 雲的「高度」：大團的起伏加上細的皺褶，下面拿它的等高線當雲的邊
-                hg[j * W + i] = 0.8f * fbm(qx * 2.1f, qy * 2.1f, 4, 212) + 0.2f * d;
+                hg[j * W + i] = 0.75f * fbm(qx * 1.9f, qy * 1.9f, 4, 212) + 0.25f * d;
                 // 這個位置的雲是什麼顏色（不看濃淡），亮邊用它上色；沿著邊有的地方亮、有的地方斷掉
-                float gate = smooth(0.34f, 0.6f, fbm(x * 3.1f + 7f, y * 3.1f, 3, 213)) * keep;
+                float gate = smooth(0.4f, 0.66f, fbm(x * 3.1f + 7f, y * 3.1f, 3, 213)) * keep;
                 col[p] = gate * (mBlue * 0.16f + mOrange * 1f + mRed * 1f + mPurple * 0.5f + inside * 0.4f);
                 col[p + 1] = gate * (mBlue * 0.55f + mOrange * 0.5f + mRed * 0.12f + mPurple * 0.2f + inside * 0.8f);
                 col[p + 2] = gate * (mBlue * 1f + mOrange * 0.1f + mRed * 0.22f + mPurple * 1f + inside * 1f);
             }
-        }
+          }
+        });
         rimLight(px, hg, col);
         // 很遠的暗星烤進貼圖（跟著星雲一起動）；亮的星由背景另外畫
-        for (int s = 0; s < 3200; s++) {
+        for (int s = 0; s < 14000; s++) {
             int i = 1 + (int) (BgNoise.hash(s, 7, 301) * (W - 2)), j = 1 + (int) (BgNoise.hash(s, 11, 302) * (H - 2));
             float m = BgNoise.hash(s, 13, 303), a = 0.05f + 0.55f * m * m * m * m, t = BgNoise.hash(s, 17, 304);
             float cr = t < 0.3f ? 1f : t < 0.75f ? 0.92f : 0.7f, cg = t < 0.3f ? 0.66f : t < 0.75f ? 0.92f : 0.82f, cb = t < 0.3f ? 0.38f : t < 0.75f ? 0.9f : 1f;
@@ -164,6 +225,18 @@ final class NebulaTex {
             px[p] += cr * a;
             px[p + 1] += cg * a;
             px[p + 2] += cb * a;
+        }
+        // 空腔裡的年輕星團：往中心越密
+        for (int s = 0; s < 900; s++) {
+            double ang = BgNoise.hash(s, 3, 311) * Math.PI * 2, rad = 0.2 * Math.pow(BgNoise.hash(s, 5, 312), 1.6);
+            float u = (BX + (float) (Math.cos(ang) * rad)) / ASPECT, v = BY + (float) (Math.sin(ang) * rad);
+            int i = (int) ((u + MARGIN) / (1f + 2f * MARGIN) * W), j = (int) ((v + MARGIN) / (1f + 2f * MARGIN) * H);
+            if (i < 1 || j < 1 || i >= W - 1 || j >= H - 1) continue;
+            float m = BgNoise.hash(s, 9, 313), a = 0.12f + 0.8f * m * m * m;
+            int p = (j * W + i) * 3;
+            px[p] += 0.75f * a;
+            px[p + 1] += 0.88f * a;
+            px[p + 2] += a;
         }
         byte[] out = new byte[W * H * 3];
         for (int p = 0; p < W * H; p++) {

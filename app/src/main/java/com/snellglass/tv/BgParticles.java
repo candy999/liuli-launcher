@@ -320,7 +320,7 @@ final class BgParticles {
     private volatile byte[] carinaPending;
     private boolean carinaAsked;
     // 三層星：遠（小、多、幾乎不動）、中、近（亮、有光暈和星芒、視差最大）
-    private static final int NFAR = 1100, NMID = 320, NNEAR = 26, DNX = 32, DNY = 18;
+    private static final int NFAR = 1500, NMID = 640, NNEAR = 36, DNX = 32, DNY = 18;
     private float[] nbX, nbY, nbA, nbDepth;
     private byte[] nbC;
     private static final float[][] STARCOL = {{1f, 0.62f, 0.34f}, {1f, 0.86f, 0.66f}, {1f, 1f, 1f}, {0.72f, 0.84f, 1f}, {0.55f, 0.72f, 1f}};
@@ -359,7 +359,13 @@ final class BgParticles {
             if (Backdrop.KEEP) {
                 carinaPending = NebulaTex.build();
             } else {
-                Thread th = new Thread(() -> carinaPending = NebulaTex.build(), "nebula2");
+                final java.io.File dir = b.cacheDir;
+                Thread th = new Thread(() -> {
+                    long t0 = System.nanoTime();
+                    byte[] d = NebulaTex.load(dir);
+                    android.util.Log.i("SnellGlass", "nebula texture ms=" + (System.nanoTime() - t0) / 1000000);
+                    carinaPending = d;
+                }, "nebula2");
                 th.setPriority(Thread.MIN_PRIORITY);
                 th.start();
             }

@@ -1523,6 +1523,10 @@ final class GlassRenderer implements GLSurfaceView.Renderer {
         return s;
     }
 
+    java.io.File cacheDir() {
+        return ctx.getCacheDir();
+    }
+
     String asset(String name) {
         try (InputStream in = ctx.getAssets().open(name)) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();

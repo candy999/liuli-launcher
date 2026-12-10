@@ -163,7 +163,11 @@ final class Backdrop {
         return EXPN[i] + (EXPN[i + 1] - EXPN[i]) * (f - i);
     }
 
+    /** App 的快取資料夾（算一次要很久的貼圖存在這裡）。 */
+    java.io.File cacheDir;
+
     void init(GlassRenderer host) {
+        cacheDir = host.cacheDir();
         String vs = host.asset("col.vert"), fs = host.asset("col.frag");
         colProg = host.program(vs, fs, "aPos", "aCol", "aUv");
         ditherProg = host.program(vs, "#define DITHER\n" + fs, "aPos", "aCol", "aUv");
