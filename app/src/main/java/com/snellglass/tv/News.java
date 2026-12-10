@@ -438,7 +438,7 @@ final class News {
         StringBuilder sb = new StringBuilder(ln.substring(0, c + 1));
         int n = 0;
         for (String part : ln.substring(c + 1).split("、")) {
-            if (part.contains("中華人民共和國") || part.contains("中华人民共和国")) continue;
+            if (part.trim().isEmpty() || part.contains("中華人民共和國") || part.contains("中华人民共和国")) continue;
             sb.append(n++ > 0 ? "、" : "").append(part.trim());
         }
         return n == 0 ? "" : sb.toString();
