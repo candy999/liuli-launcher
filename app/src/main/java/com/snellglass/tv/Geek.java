@@ -838,7 +838,8 @@ final class Geek {
         final String offAt = lv == null ? wait(lf.leaveTried) : lf.leaveAt.isEmpty() ? "人事行政總處" : lf.leaveAt + " 更新";
         if (off) want[cOff] = 170f;
         want[cOil] = oil == null ? 130f : 10f + mw(f1(oil[1]), 20f, 2) + 2f + mw("元", 10f, 0) + 16f + mw("柴油 " + f1(oil[3]), 9.5f, 0) + 10f;
-        want[cOil] = Math.max(want[cOil], 10f + mw("油價", 11f, 1) + 10f + mw("中油・" + lf.oilDate + " 起", 9f, 0) + 10f);
+        final String oilTip = lf.oilTip(true), oilSub = oilTip.isEmpty() ? "中油・" + lf.oilDate + " 起" : lf.oilAhead() > 0 ? oilTip : lf.oilDate + " 起・" + oilTip;
+        want[cOil] = Math.max(want[cOil], 10f + mw("油價", 11f, 1) + 10f + mw(oilSub, 9f, 0) + 10f);
         String powSub = "", powLine = "";
         if (lf.load >= 0f) {
             int li = java.util.Arrays.asList(LIGHT_KEY).indexOf(lf.light);
@@ -916,7 +917,7 @@ final class Geek {
                 head(cx[i], cw[i], "油價", "", "—", "", false);
                 line(wait(lf.oilTried), i, FAINT, 0f);
             } else {
-                head(cx[i], cw[i], "油價", "中油・" + lf.oilDate + " 起", f1(oil[1]), "元", false);
+                head(cx[i], cw[i], "油價", oilSub, f1(oil[1]), "元", lf.oilAhead() > 0 && lf.oilMove() > 0f);
                 line("95 無鉛／公升", i, FAINT, mw("柴油 " + f1(oil[3]), 9.5f, 0) + 6f);
                 String[] nm = {"92", "98", "柴油"};
                 float[] v = {oil[0], oil[2], oil[3]};

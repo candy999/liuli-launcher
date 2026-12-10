@@ -23,7 +23,7 @@ final class Life {
 
     /** 92、95、98、超級柴油（元／公升）；null＝還沒抓到。 */
     volatile float[] oil;
-    volatile String oilDate = "";
+    volatile String oilDate = "", oilEff = "";
     volatile boolean oilTried, leaveTried;
 
     /** 目前用電（萬瓩）；-1＝還沒抓到。 */
@@ -477,19 +477,61 @@ final class Life {
     private void oil(String xml) {
         String[] names = {"92無鉛汽油", "95無鉛汽油", "98無鉛汽油", "超級柴油"};
         float[] v = new float[4];
-        String date = "";
+        String date = "", eff = "";
         Matcher m = Pattern.compile("(?s)<產品名稱>(.*?)</產品名稱>.*?<參考牌價_金額>(.*?)</參考牌價_金額>.*?<牌價生效日期>(.*?)</牌價生效日期>").matcher(xml);
         while (m.find()) {
             for (int i = 0; i < 4; i++) {
                 if (!names[i].equals(m.group(1).trim()) || v[i] > 0f) continue;
                 v[i] = Float.parseFloat(m.group(2).trim());
                 String d = m.group(3).trim();                      // 民國 yyymmdd
-                if (i == 1 && d.length() == 7) date = Integer.parseInt(d.substring(3, 5)) + "/" + Integer.parseInt(d.substring(5, 7));
+                if (i == 1 && d.length() == 7) {
+                    date = Integer.parseInt(d.substring(3, 5)) + "/" + Integer.parseInt(d.substring(5, 7));
+                    eff = (Integer.parseInt(d.substring(0, 3)) + 1911) + "-" + d.substring(3, 5) + "-" + d.substring(5, 7);
+                }
             }
         }
         if (v[1] <= 0f) return;
         oilDate = date;
+        oilEff = eff;
         oil = v;
+    }
+
+    /** 95 這次調價的幅度（元）：現在的牌價減掉生效日之前的最後一個牌價；算不出來回 NaN。 */
+    float oilMove() {
+        float[] o = oil;
+        float[][] h = oilH;
+        String[][] d = oilHDay;
+        String eff = oilEff;
+        if (o == null || h == null || d == null || h[1] == null || eff.isEmpty()) return Float.NaN;
+        for (int i = h[1].length - 1; i >= 0; i--) if (d[1][i].compareTo(eff) < 0) return Math.round((o[1] - h[1][i]) * 10f) / 10f;
+        return Float.NaN;
+    }
+
+    /** 新牌價還有幾天才生效：0＝已經生效，1＝明天；算不出來回 0。 */
+    int oilAhead() {
+        try {
+            java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+            long a = f.parse(oilEff).getTime(), b = f.parse(f.format(new java.util.Date())).getTime();
+            return (int) Math.max(0, Math.round((a - b) / 86400000.0));
+        } catch (Throwable e) {
+            return 0;
+        }
+    }
+
+    /** 一句話：這週油價怎麼動、該不該先加。brief 給卡片用的短版。還算不出來回空字串。 */
+    String oilTip(boolean brief) {
+        float mv = oilMove();
+        if (Float.isNaN(mv)) return "";
+        int ah = oilAhead();
+        String amt = String.format(java.util.Locale.US, "%.1f", Math.abs(mv));
+        if (ah > 0) {
+            String when = ah == 1 ? "明天" : oilDate;
+            if (mv == 0f) return when + "起不調整";
+            if (mv > 0f) return brief ? when + "漲 " + amt + "・今天先加" : when + "起漲 " + amt + " 元，今天先加比較划算";
+            return brief ? when + "降 " + amt + "・" + when + "再加" : when + "起降 " + amt + " 元，不急的話等" + when + "再加";
+        }
+        if (mv == 0f) return brief ? "這週沒調" : "這週沒有調整";
+        return (mv > 0f ? "這週漲 " : "這週降 ") + amt + (brief ? "" : " 元");
     }
 
     static Invoice[] parseInvoice(String xml) {

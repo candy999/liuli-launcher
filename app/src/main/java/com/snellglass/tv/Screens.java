@@ -2628,7 +2628,8 @@ final class Screens {
                 }
             }
             // 2. 油價
-            Tab t2 = new Tab("油價", "台灣中油" + (lf.oilDate.isEmpty() ? "" : "・" + lf.oilDate + " 起"));
+            String oilTip = lf.oilTip(false);
+            Tab t2 = new Tab("油價", "台灣中油" + (lf.oilDate.isEmpty() ? "" : "・" + lf.oilDate + " 起") + (oilTip.isEmpty() ? "" : "・" + oilTip));
             float[] oil = lf.oil;
             String[] on = {"92 無鉛汽油", "95 無鉛汽油", "98 無鉛汽油", "超級柴油"};
             if (oil == null) t2.add(lf.oilTried ? "暫時抓不到" : "讀取中…", "", "", FAINT);
