@@ -1,8 +1,8 @@
 package com.snellglass.tv;
 
 /**
- * 「星雲」背景的貼圖：用碎形雜訊畫一片恆星誕生區——左上是藍色的絲狀雲、中間是被年輕恆星吹出來的亮藍空腔、
- * 空腔邊緣一圈橘色的塵埃與暗紅色的塵柱、右邊是紅色與紫色的氫雲。構圖參考船底座星雲一帶的紅外線影像，
+ * 「星雲」背景的貼圖：用碎形雜訊畫一片恆星誕生區——好幾層顏色不同的半透明雲互相交疊
+ *（藍色的絲狀薄紗、橘褐色的塵雲、鏽紅、藍紫、灰綠），中間是被年輕恆星吹出來的淡藍空腔，橘褐色的雲包在它外面。構圖參考船底座星雲一帶的紅外線影像，
  * 顏色刻意調得比較豔。整張是算出來的，沒有用任何照片。
  * 這個類別只用純 Java（不碰 Android），可以在電腦上單獨跑出圖來調。
  */
@@ -39,6 +39,12 @@ final class NebulaTex {
     private static float smooth(float a, float b, float v) {
         float t = sat((v - a) / (b - a));
         return t * t * (3f - 2f * t);
+    }
+
+    /** 一個很寬的橢圓範圍：中心 1，往外慢慢降到 0。 */
+    private static float blob(float u, float v, float cx, float cy, float rx, float ry) {
+        float a = (u - cx) / rx, b = (v - cy) / ry;
+        return (float) Math.exp(-a * a - b * b);
     }
 
     private static float gauss(float v) {
@@ -126,7 +132,7 @@ final class NebulaTex {
 
     /** 取得貼圖：算過一次就存在快取資料夾，之後直接讀檔。畫法有改就換檔名。要在背景執行緒跑。 */
     static byte[] load(java.io.File dir) {
-        java.io.File f = dir == null ? null : new java.io.File(dir, "nebula-4-" + W + "x" + H + ".rgb");
+        java.io.File f = dir == null ? null : new java.io.File(dir, "nebula-5-" + W + "x" + H + ".rgb");
         if (f != null && f.length() == W * H * 3) {
             try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
                 byte[] d = new byte[W * H * 3];
@@ -164,54 +170,73 @@ final class NebulaTex {
                 float d = fbm(qx * 2.2f, qy * 2.2f, 6, 210), wisp = ridge(qx * 3.2f, qy * 3.2f, 5, 211);
                 wisp = wisp * wisp * wisp * 2.2f;
 
-                // 空腔：扭曲過的座標量距離，邊緣就不是正圓
-                float dx = wx - BX + 0.16f * (fbm(x * 2.3f, y * 2.3f, 3, 205) - 0.5f), dy = wy - BY + 0.16f * (fbm(x * 2.3f + 3.1f, y * 2.3f + 7.7f, 3, 206) - 0.5f);
+                // 空腔：扭曲過的座標量距離，開口就不是正圓
+                float dx = wx - BX + 0.2f * (fbm(x * 2.3f, y * 2.3f, 3, 205) - 0.5f), dy = wy - BY + 0.2f * (fbm(x * 2.3f + 3.1f, y * 2.3f + 7.7f, 3, 206) - 0.5f);
                 float rr = (float) Math.sqrt(dx * dx + dy * dy);
-                float inside = smooth(BR, BR * 0.55f, rr), rim = gauss((rr - BR) / 0.024f) * smooth(0.32f, 0.62f, fbm(x * 2.6f + 1.3f, y * 2.6f, 3, 242)), halo = rr > BR ? gauss((rr - BR) / 0.15f) : 1f;
+                float inside = smooth(BR, BR * 0.5f, rr), around = gauss((rr - BR * 1.15f) / 0.14f);
 
-                // 各種顏色的雲分佈在哪裡
-                float un = x / ASPECT, lowf = fbm(wx * 1.1f, wy * 1.1f, 3, 230) - 0.5f;
-                float mBlue = sat(0.95f - un * 1.2f - y * 0.35f + lowf * 1.1f);
-                float mOrange = gauss((y - 0.7f) / 0.26f) * sat(1.0f - un * 1.6f + lowf);
-                float mRed = smooth(0.5f, 0.92f, un + lowf * 0.5f);
-                float mPurple = mRed * smooth(0.4f, 0.95f, y + lowf * 0.4f);
-                mRed *= 1f - 0.6f * mPurple;
-
+                // 好幾層雲，各有各的顏色、形狀和分佈範圍，互相交疊；疊到的地方顏色就混在一起。
+                // 每一層的範圍是幾個很寬的橢圓加上低頻雜訊，邊界是散的，沒有「這一區只有某個顏色」。
+                float un = wx / ASPECT, vn = wy, lowA = fbm(wx * 1.1f, wy * 1.1f, 3, 230) - 0.5f, lowB = fbm(wx * 1.3f + 11f, wy * 1.3f + 4f, 3, 232) - 0.5f;
                 float dc = Math.max(0f, d - 0.36f) * 2.2f;
-                float blue = mBlue * (0.03f + 1.5f * dc * dc + 0.95f * wisp * (0.25f + d)) * (1f - 0.6f * inside) * (1f - 0.75f * mOrange);
-                float cavN = fbm(qx * 5f, qy * 5f, 4, 240);
-                float cavity = inside * (0.12f + 1.1f * cavN * cavN);
-                float orange = mOrange * (0.04f + 1.3f * dc * dc + 0.3f * wisp) + rim * (0.25f + 1.0f * ridge(qx * 6f, qy * 6f, 3, 241)) + halo * (1f - inside) * 0.3f * dc;
+                // 藍紗一：左上一大片絲狀的
+                float e1 = sat(blob(un, vn, 0.22f, 0.2f, 0.36f, 0.3f) + lowA * 0.9f);
+                float blue1 = e1 * (0.02f + 1.3f * dc * dc + 1.0f * wisp * (0.25f + d)) * (1f - 0.7f * inside);
+                // 藍紗二：蓋在空腔四周和上方，比較薄
+                float d2 = fbm(qx * 2.6f + 31f, qy * 2.6f + 17f, 5, 270), c2 = Math.max(0f, d2 - 0.4f) * 2.4f;
+                float e2 = sat(gauss((rr - BR * 0.9f) / 0.24f) * 0.45f + blob(un, vn, 0.58f, 0.12f, 0.26f, 0.2f) + lowB * 0.8f);
+                float blue2 = e2 * (1.1f * c2 * c2 + 0.5f * wisp * d2) * (1f - 0.5f * inside);
+                // 橘褐色的塵雲：左邊中段一大片，一路包到空腔外面（空腔那圈橘色就是它，不是另外畫的環）
+                float d3 = fbm(qx * 2.3f + 53f, qy * 2.3f + 71f, 5, 271), c3 = Math.max(0f, d3 - 0.36f) * 2.3f;
+                float e3 = sat(blob(un, vn, 0.27f, 0.62f, 0.3f, 0.26f) + around * (1.25f - 0.35f * smooth(0.5f, 0.75f, un)) + lowA * 0.5f - lowB * 0.3f);
+                float orange = e3 * (0.04f + 1.7f * c3 * c3 + 0.3f * wisp * d3) * (1f - 0.85f * inside);
+                // 灰綠帶金的薄雲：下緣
+                float d4 = fbm(qx * 1.8f + 91f, qy * 1.8f + 13f, 4, 272), c4 = Math.max(0f, d4 - 0.35f) * 2.2f;
+                float e4 = sat(blob(un, vn, 0.18f, 0.9f, 0.3f, 0.22f) + 0.7f * blob(un, vn, 0.6f, 0.95f, 0.3f, 0.15f) + lowB * 0.5f);
+                float tan = e4 * c4 * c4;
+                // 鏽紅：右半邊一片一片的
                 float redN = fbm(qx * 2.6f + 9f, qy * 2.6f, 5, 250);
-                float red = mRed * (0.03f + 2.6f * redN * redN * redN * redN + 0.3f * wisp * redN);
+                float e5 = sat(blob(un, vn, 0.8f, 0.4f, 0.24f, 0.34f) + 0.8f * blob(un, vn, 0.66f, 0.25f, 0.14f, 0.12f) + lowB * 0.9f + 0.05f);
+                float red = e5 * (0.02f + 3.4f * redN * redN * redN * redN + 0.4f * wisp * redN);
+                // 藍紫：右下，右上角也有一點
                 float purN = fbm(qx * 2.4f + 4f, qy * 2.4f + 6f, 5, 251);
-                float purple = mPurple * (0.03f + 2.0f * purN * purN * purN + 0.25f * wisp * purN);
+                float e6 = sat(blob(un, vn, 0.84f, 0.74f, 0.17f, 0.2f) + 0.6f * blob(un, vn, 0.9f, 0.2f, 0.1f, 0.15f) + lowA * 0.7f - 0.05f);
+                float purple = e6 * (0.02f + 2.0f * purN * purN * purN + 0.25f * wisp * purN);
+                // 桃紅：最右邊（原圖沒這麼豔，這裡刻意加的）
+                float d7 = fbm(qx * 3f + 7f, qy * 3f + 77f, 4, 273), c7 = Math.max(0f, d7 - 0.4f) * 2.4f;
+                float e7 = sat(blob(un, vn, 0.96f, 0.52f, 0.13f, 0.32f) + lowA * 0.6f - 0.1f);
+                float magenta = e7 * 1.5f * c7 * c7;
+                // 幾個小而亮的橘紅色發光團
+                float knot = (blob(un, vn, 0.69f, 0.33f, 0.014f, 0.019f) + 0.7f * blob(un, vn, 0.73f, 0.2f, 0.01f, 0.014f) + 0.6f * blob(un, vn, 0.61f, 0.64f, 0.009f, 0.013f)
+                        + 0.8f * blob(un, vn, 0.2f, 0.6f, 0.012f, 0.017f)) * (0.3f + 1.2f * fbm(qx * 9f, qy * 9f, 3, 274));
+                // 空腔裡的光：淡藍白，中心最亮
+                float cavN = fbm(qx * 5f, qy * 5f, 4, 240);
+                float cavity = inside * (0.28f + 1.0f * cavN * cavN) + 0.35f * gauss(rr / (BR * 0.6f));
 
-                // 暗塵：細的脊線，集中在空腔邊緣和橘色那一帶
+                // 暗塵：細的脊線，集中在空腔外緣和橘褐色那一帶
                 float dn = ridge(qx * 5f + 3f, qy * 5f, 5, 260);
                 dn = dn * dn * dn;
-                float dust = sat(dn * dn * 7f * (0.1f + 0.9f * halo * (1f - inside) + 0.6f * mOrange));
-                // 更細的塵埃絲
+                float dust = sat(dn * dn * 7f * (0.05f + 0.4f * around * (1f - inside) + 0.4f * e3 * c3));
                 float dn2 = ridge(qx * 11f + 1f, qy * 11f, 4, 261);
                 dn2 = dn2 * dn2 * dn2;
-                dust += dn2 * dn2 * 4f * (0.06f + 0.7f * halo * (1f - inside) + 0.5f * mOrange + 0.3f * mBlue * dc + 0.3f * mRed * redN);
+                dust += dn2 * dn2 * 4f * (0.04f + 0.35f * around * (1f - inside) + 0.35f * e3 * c3 + 0.3f * e1 * dc + 0.3f * e5 * redN);
                 dust = Math.min(0.94f, dust);
                 float keep = 1f - dust;
 
-                float r = (blue * 0.12f + cavity * 0.3f + orange * 1f + red * 1f + purple * 0.34f) * keep + dust * 0.08f;
-                float g = (blue * 0.46f + cavity * 0.66f + orange * 0.42f + red * 0.07f + purple * 0.16f) * keep + dust * 0.012f;
-                float b = (blue * 1f + cavity * 1f + orange * 0.05f + red * 0.16f + purple * 0.95f) * keep + dust * 0.008f;
+                float r = (blue1 * 0.12f + blue2 * 0.22f + orange * 1f + tan * 0.55f + red * 1f + purple * 0.42f + magenta * 1f + knot * 1f + cavity * 0.3f) * keep + dust * 0.08f;
+                float g = (blue1 * 0.46f + blue2 * 0.5f + orange * 0.5f + tan * 0.6f + red * 0.1f + purple * 0.25f + magenta * 0.12f + knot * 0.4f + cavity * 0.66f) * keep + dust * 0.012f;
+                float b = (blue1 * 1f + blue2 * 1f + orange * 0.1f + tan * 0.42f + red * 0.14f + purple * 1f + magenta * 0.5f + knot * 0.12f + cavity * 1f) * keep + dust * 0.008f;
                 int p = (j * W + i) * 3;
                 px[p] = 0.006f + r;
                 px[p + 1] = 0.01f + g;
                 px[p + 2] = 0.03f + b;
-                // 雲的「高度」：大團的起伏加上細的皺褶，下面拿它的等高線當雲的邊
+                // 雲的「高度」：大團的起伏，下面拿它算明暗和亮邊
                 hg[j * W + i] = 0.75f * fbm(qx * 1.9f, qy * 1.9f, 4, 212) + 0.25f * d;
-                // 這個位置的雲是什麼顏色（不看濃淡），亮邊用它上色；沿著邊有的地方亮、有的地方斷掉
+                // 這個位置大致是什麼顏色的雲（不看濃淡），亮邊用它上色；沿著邊有的地方亮、有的地方斷掉
                 float gate = smooth(0.4f, 0.66f, fbm(x * 3.1f + 7f, y * 3.1f, 3, 213)) * keep;
-                col[p] = gate * (mBlue * 0.16f + mOrange * 1f + mRed * 1f + mPurple * 0.5f + inside * 0.4f);
-                col[p + 1] = gate * (mBlue * 0.55f + mOrange * 0.5f + mRed * 0.12f + mPurple * 0.2f + inside * 0.8f);
-                col[p + 2] = gate * (mBlue * 1f + mOrange * 0.1f + mRed * 0.22f + mPurple * 1f + inside * 1f);
+                col[p] = gate * (e1 * 0.12f + e2 * 0.2f + e3 * 1f + e5 * 0.9f + e6 * 0.42f + e7 * 0.9f + inside * 0.4f);
+                col[p + 1] = gate * (e1 * 0.46f + e2 * 0.5f + e3 * 0.5f + e5 * 0.1f + e6 * 0.25f + e7 * 0.12f + inside * 0.8f);
+                col[p + 2] = gate * (e1 * 1f + e2 * 1f + e3 * 0.1f + e5 * 0.14f + e6 * 1f + e7 * 0.5f + inside * 1f);
             }
           }
         });
