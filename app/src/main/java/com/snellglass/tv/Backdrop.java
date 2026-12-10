@@ -22,11 +22,11 @@ final class Backdrop {
     static final int WALL = 0, MESH = 1, BOKEH = 2, SPIRAL = 3, WAVES = 4, TRIANGLES = 5, DOTS = 6, TRAILS = 7,
             CONTOUR = 8, BEAMS = 9, SOLID = 10, BLACK = 11, GALAXY = 12, DEEPSEA = 13,
             AURORA = 14, CURTAIN = 15, BLINDS = 16, SIMPLEX = 17, WARP = 18, TRUCHET = 19, SAUCE = 20, WATERCOLOR = 21, ETHER = 22, YUSHAN = 23,
-            NEURO = 24, ORBIT = 25, VORONOI = 26, METABALLS = 27, COUNT = 28;
+            NEURO = 24, ORBIT = 25, VORONOI = 26, METABALLS = 27, NEBULA = 28, COUNT = 29;
     static final String[] NAMES = {"海報牆", "網格漸層", "光斑", "螺旋", "流線浪潮", "幾何三角", "波點圓圈", "光軌",
             "等高線", "光束", "純色", "純黑", "星空銀河", "深海",
             "柔極光", "極光簾", "漸層百葉", "色塊雜訊", "扭曲色帶", "特魯謝緞帶", "三色濃醬", "水彩暈染", "液態以太", "玉山星軌",
-            "神經網紋", "點陣軌道", "細胞鑲嵌", "融球"};
+            "神經網紋", "點陣軌道", "細胞鑲嵌", "融球", "星雲"};
 
     static final float LW = 480f, LH = 270f;
     static final double TAU = Math.PI * 2;
@@ -434,7 +434,8 @@ final class Backdrop {
             rn = 0;
             vigA = 0f;
             clear = false;
-            if (style > YUSHAN) paper.build(style);
+            if (style == NEBULA) particles.build(style);
+            else if (style > YUSHAN) paper.build(style);
             else if (style == YUSHAN) yushan.build();
             else if (style >= WATERCOLOR) fluid.build(style);
             else if (style >= TRUCHET) lines.build(style);

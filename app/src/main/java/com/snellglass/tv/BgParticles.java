@@ -16,6 +16,9 @@ final class BgParticles {
 
     /** GL 環境重建：貼圖沒了，要重新生成、上傳。 */
     void reset() {
+        auxOwner = -1;
+        carinaAsked = false;
+        carinaPending = null;
         nebulaReady = false;
         nebulaAsked = false;
         nebulaPending = null;
@@ -23,6 +26,7 @@ final class BgParticles {
 
     void build(int style) {
         if (style == Backdrop.GALAXY) galaxy();
+        else if (style == Backdrop.NEBULA) nebula();
         else deepsea();
     }
 
@@ -191,6 +195,10 @@ final class BgParticles {
         // 數量 1 以下：原本的星抽掉一部分；1 以上：再加上多備的
         final int nc = many <= 1f ? Math.round(nCloudDef * many) : nCloudDef + Math.round((nCloud - nCloudDef) * (many - 1f) * 2f);
         final int nf = many <= 1f ? Math.round(NFIELD * many) : NFIELD + Math.round((NFIELD_ALL - NFIELD) * (many - 1f) * 2f);
+        if (auxOwner != Backdrop.GALAXY && nebulaReady) {   // 那張貼圖被「星雲」換掉了：重新生成
+            nebulaReady = false;
+            nebulaAsked = false;
+        }
         if (!nebulaAsked) {
             nebulaAsked = true;
             if (Backdrop.KEEP) {
@@ -205,6 +213,7 @@ final class BgParticles {
             b.setAux(nebulaPending, TW, TH);
             nebulaPending = null;
             nebulaReady = true;
+            auxOwner = Backdrop.GALAXY;
         }
         // 銀河在很遠的地方：視差很小
         float gx = par * W * 0.02f;
@@ -301,6 +310,143 @@ final class BgParticles {
             Backdrop.hsl(h(i, 124) > 0.6f ? 30f : 215f, 0.2f, 0.95f, c2);
             ca[0] = c2[0] * tw; ca[1] = c2[1] * tw; ca[2] = c2[2] * tw; ca[3] = 0f;
             b.dot(h(i, 121) * W + fpx, h(i, 122) * H + fpy, 1.6f);
+        }
+    }
+
+    // ---------------------------------------------------------------- 星雲
+
+    /** 輔助貼圖現在是哪個樣式的（銀河和星雲共用同一張貼圖位置）；-1＝還沒有。 */
+    private int auxOwner = -1;
+    private volatile byte[] carinaPending;
+    private boolean carinaAsked;
+    // 三層星：遠（小、多、幾乎不動）、中、近（亮、有光暈和星芒、視差最大）
+    private static final int NFAR = 1100, NMID = 320, NNEAR = 26, DNX = 32, DNY = 18;
+    private float[] nbX, nbY, nbA, nbDepth;
+    private byte[] nbC;
+    private static final float[][] STARCOL = {{1f, 0.62f, 0.34f}, {1f, 0.86f, 0.66f}, {1f, 1f, 1f}, {0.72f, 0.84f, 1f}, {0.55f, 0.72f, 1f}};
+
+    private void seedNebula() {
+        int n = NFAR + NMID + NNEAR;
+        nbX = new float[n];
+        nbY = new float[n];
+        nbA = new float[n];
+        nbC = new byte[n];
+        for (int i = 0; i < n; i++) {
+            nbX[i] = h(i, 201) * 1.16f - 0.08f;
+            nbY[i] = h(i, 202) * 1.16f - 0.08f;
+            float m = h(i, 203);
+            nbA[i] = i < NFAR ? 0.16f + 0.5f * m * m : i < NFAR + NMID ? 0.4f + 0.55f * m : 0.55f + 0.45f * m;
+            float t = h(i, 204);
+            nbC[i] = (byte) (t < 0.16f ? 0 : t < 0.36f ? 1 : t < 0.66f ? 2 : t < 0.86f ? 3 : 4);
+        }
+        // 每個格點的遠近只算一次
+        nbDepth = new float[(DNX + 1) * (DNY + 1)];
+        for (int j = 0; j <= DNY; j++) for (int i = 0; i <= DNX; i++) nbDepth[j * (DNX + 1) + i] = NebulaTex.depth(i / (float) DNX, j / (float) DNY);
+    }
+
+    /**
+     * 星雲：一張算出來的彩色星雲貼圖鋪滿畫面，上面三層星。焦點移動時有視差——
+     * 貼圖本身照每個格點的遠近位移（近的塵埃邊緣移得多、空腔裡面移得少），所以一張圖也有前後層次；
+     * 星星越亮的那一層移得越多。雲另外有極慢的漂移，亮星會閃爍。
+     */
+    private void nebula() {
+        final float W = b.W, H = b.H, k = b.k;
+        final double t = b.at;
+        if (nbX == null) seedNebula();
+        final float many = Math.max(0f, Math.min(1.5f, b.par(0))), size = b.par(1), bright = b.par(2), depthAmt = b.par(3), spike = b.par(4);
+        if (auxOwner != Backdrop.NEBULA && !carinaAsked) {
+            carinaAsked = true;
+            if (Backdrop.KEEP) {
+                carinaPending = NebulaTex.build();
+            } else {
+                Thread th = new Thread(() -> carinaPending = NebulaTex.build(), "nebula2");
+                th.setPriority(Thread.MIN_PRIORITY);
+                th.start();
+            }
+        }
+        if (carinaPending != null) {
+            b.setAux(carinaPending, NebulaTex.W, NebulaTex.H);
+            carinaPending = null;
+            carinaAsked = false;
+            auxOwner = Backdrop.NEBULA;
+        }
+        final boolean ready = auxOwner == Backdrop.NEBULA;
+        final float M = NebulaTex.MARGIN;
+        // 焦點在中央時不位移；往右看，東西往左移。最大位移留在貼圖多出來的邊裡面。
+        final float px = -(b.fx - 0.5f) * 2f * depthAmt, py = -(b.fy - 0.5f) * 2f * depthAmt;
+        final float driftX = 0.006f * sin(t * 0.021), driftY = 0.005f * sin(t * 0.017 + 1.3);
+
+        for (int i = 0; i < 3; i++) b.auxTint[i] = ready ? bright : 0f;
+        b.mode(Backdrop.TEXADD);
+        b.vignette(0.3f);
+        int first = b.vn;
+        for (int j = 0; j <= DNY; j++) {
+            for (int i = 0; i <= DNX; i++) {
+                float x = W * i / (float) DNX, y = H * j / (float) DNY, d = nbDepth[j * (DNX + 1) + i];
+                float sh = 0.006f + 0.026f * d;
+                int o = b.vert(x, y, 0.004f, 0.006f, 0.016f, 1f) * Backdrop.VSZ;
+                b.va[o + 5] = b.keep(x, y);
+                b.va[o + 6] = (i / (float) DNX - px * sh + driftX + M) / (1f + 2f * M);
+                b.va[o + 7] = (j / (float) DNY - py * sh * 0.7f + driftY + M) / (1f + 2f * M);
+            }
+        }
+        for (int j = 0; j < DNY; j++) {
+            for (int i = 0; i < DNX; i++) {
+                int a = first + j * (DNX + 1) + i;
+                b.quad(a, a + 1, a + DNX + 2, a + DNX + 1);
+            }
+        }
+
+        final int farN = Math.min(NFAR, Math.round(NFAR / 1.5f * many)), midN = Math.min(NMID, Math.round(NMID / 1.5f * many));
+        final float[] ca = b.ca;
+        b.mode(Backdrop.SPRITE);
+        // 遠的星：跟最遠的雲差不多
+        float fxs = px * W * 0.008f, fys = py * H * 0.006f;
+        for (int i = 0; i < farN; i++) {
+            float[] c = STARCOL[nbC[i]];
+            float a = nbA[i];
+            ca[0] = c[0] * a; ca[1] = c[1] * a; ca[2] = c[2] * a; ca[3] = 0f;
+            b.dot(nbX[i] * W + fxs, nbY[i] * H + fys, 0.85f * size);
+        }
+        // 中間的星：會閃
+        float mxs = px * W * 0.022f, mys = py * H * 0.016f;
+        for (int q = 0; q < midN; q++) {
+            int i = NFAR + q;
+            float[] c = STARCOL[nbC[i]];
+            float a = nbA[i] * (0.72f + 0.28f * sin(t * (0.6 + 1.4 * h(i, 205)) + i * 1.9));
+            ca[0] = c[0] * a; ca[1] = c[1] * a; ca[2] = c[2] * a; ca[3] = 0f;
+            b.dot(nbX[i] * W + mxs, nbY[i] * H + mys, (1.15f + 0.5f * h(i, 206)) * size);
+        }
+        // 近的亮星：柔光、星芒、核心
+        float nxs = px * W * 0.045f, nys = py * H * 0.032f;
+        b.mode(Backdrop.BLEND);
+        for (int q = 0; q < NNEAR; q++) {
+            int i = NFAR + NMID + q;
+            float[] c = STARCOL[nbC[i]];
+            float big = 0.5f + h(i, 207), tw = 0.8f + 0.2f * sin(t * (0.5 + h(i, 208)) + i * 2.3);
+            float x = nbX[i] * W + nxs, y = nbY[i] * H + nys, a = nbA[i] * tw;
+            b.ringColor(0, c, 0.34f * a, true);
+            b.ringColor(1, c, 0.13f * a, true);
+            b.ringColor(2, c, 0.035f * a, true);
+            b.ringColor(3, c, 0f, true);
+            b.disc(x, y, (5f + 5f * big) * k * size, 14, 0.3f, 0.62f);
+            if (spike <= 0f) continue;
+            // 六道星芒：兩道長的（直、橫略斜）加四道短的，從中心往外淡掉
+            ca[0] = b.cb[0] = c[0]; ca[1] = b.cb[1] = c[1]; ca[2] = b.cb[2] = c[2]; ca[3] = b.cb[3] = 0f;
+            float len = (7f + 9f * big) * k * spike * size;
+            for (int s = 0; s < 6; s++) {
+                double ang = Math.toRadians(s * 60.0 + 30.0);
+                float l = (s % 3 == 0 ? 1f : 0.62f) * len, ux = (float) Math.cos(ang), uy = (float) Math.sin(ang);
+                b.seg(x, y, x + ux * l, y + uy * l, 1.1f * k * 0.5f + 0.5f, 0.5f * a, 0f);
+            }
+        }
+        b.mode(Backdrop.SPRITE);
+        for (int q = 0; q < NNEAR; q++) {
+            int i = NFAR + NMID + q;
+            float[] c = STARCOL[nbC[i]];
+            float a = Math.min(1f, nbA[i] * 1.2f);
+            ca[0] = (0.5f + 0.5f * c[0]) * a; ca[1] = (0.5f + 0.5f * c[1]) * a; ca[2] = (0.5f + 0.5f * c[2]) * a; ca[3] = 0f;
+            b.dot(nbX[i] * W + nxs, nbY[i] * H + nys, (1.5f + 0.9f * h(i, 207)) * size);
         }
     }
 
