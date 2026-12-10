@@ -418,25 +418,6 @@ final class Life {
                     seq++;
                 }
                 if (prices.step()) seq++;
-                // 備用：行情站連續三天沒有新的蔬菜行情，才改問農業部開放資料（那台主機常常連不上），抓到的併進同一份歷史
-                if (prices.tried && prices.lastDay(Prices.VEG) < Prices.today() - 3 && (cropAt == 0 || now - cropAt > 6 * 3600_000L)) {
-                    cropAt = now;
-                    try {
-                        crops();
-                        Crop[] cr = crops;
-                        String[] md = cropDate.split("/");
-                        if (cr != null && md.length == 2) {
-                            java.util.Calendar cal = java.util.Calendar.getInstance();
-                            cal.set(java.util.Calendar.MONTH, Integer.parseInt(md[0]) - 1);
-                            cal.set(java.util.Calendar.DAY_OF_MONTH, Integer.parseInt(md[1]));
-                            int d = (int) ((cal.getTimeInMillis() + 8 * 3600_000L) / 86400_000L);
-                            if (d > Prices.today() + 1) d -= 365;
-                            for (Crop c : cr) for (Prices.Item it : prices.items) if (it.name.equals(c.name) && d > it.lastDay()) it.put(d, c.price);
-                        }
-                    } catch (Throwable ignored) {
-                    }
-                    seq++;
-                }
                 if (due(resT, now, reservoirs != null, 30 * 60_000L)) {
                     resT = now;
                     reservoirs();

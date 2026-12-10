@@ -1020,7 +1020,7 @@ final class Geek {
                 }
                 cols = (int) clamp((float) Math.floor((cw[i] - 20f - left + 16f + 2f) / (colW + 16f)), 1f, 4f);
                 int per = cols * 3, total = cr.length < per ? cr.length : Math.min(cr.length / per, 3) * per, pages = (total + per - 1) / per, pg = (int) (tick % pages);
-                t(crHead + "・元/公斤" + (pages > 1 ? "・" + (pg + 1) + "/" + pages : ""), cx[i] + cw[i] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, cw[i] - 30f - mw("物價", 11f, 1));
+                t(crHead + (pages > 1 ? "・" + (pg + 1) + "/" + pages : ""), cx[i] + cw[i] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, cw[i] - 30f - mw("物價", 11f, 1));
                 float cwid = (cw[i] - 20f - left - 16f * (cols - 1)) / cols;
                 for (int k = 0; k < per && pg * per + k < total; k++) {
                     Life.Crop c1 = cr[pg * per + k];

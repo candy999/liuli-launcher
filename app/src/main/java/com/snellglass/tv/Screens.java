@@ -1713,6 +1713,8 @@ final class Screens {
             /** graph＝這一項有圖表（資料還沒來也留位置）。 */
             boolean graph;
             float[] chart;
+            /** 和 chart 一點對一點的下緣與上緣：在線的後面畫一條色帶（各市場最低到最高）。 */
+            float[] bandLo, bandHi;
             /** 堆疊圖：[類別][天] 的佔比（%），每天加起來 100；hl＝要凸顯哪一類。 */
             float[][] stack;
             int hl = -1;
@@ -2787,9 +2789,9 @@ final class Screens {
             // 5. 物價：蔬菜、水果、蛋肉水產、原物料
             final Prices pr = lf.prices;
             final String[] pn = {"蔬菜", "水果", "蛋肉水產"};
-            final String[] ps = {"農產品批發市場交易行情站・台北一市場", "農產品批發市場交易行情站・台北一市場", "中央畜產會、漁業署（台北魚市）、農業部"};
+            final String[] ps = {"農業部開放資料・全台批發市場", "農業部開放資料・全台批發市場", "中央畜產會、漁業署（台北魚市）、農業部"};
             // 右邊放說明的地方只有三四行：提醒寫短一點，接在「為什麼看它」後面
-            final String[] pnote = {"批發市場的均價，不是零售價。", "批發市場的均價，不是零售價。", "不是零售價。"};
+            final String[] pnote = {"全台批發市場照交易量加權的均價，不是零售價。", "全台批發市場照交易量加權的均價，不是零售價。", "不是零售價。"};
             Tab[] pt = new Tab[4];
             for (int g = 0; g < 3; g++) {
                 int newest = pr.lastDay(g);
@@ -2816,7 +2818,13 @@ final class Screens {
                                 : df < 0 ? "比前一個交易日便宜 " + nd(-df, 1) + " 元（" + sg(df / prev * 100.0, 1) + "%）" : "跟前一個交易日一樣";
                         r.d.lineCol = tone(df);
                     }
-                    float[] h = it.span(it.day.length > 45 ? 90 : 30);
+                    final int sp = it.day.length > 45 ? 90 : 30;
+                    float[] h = it.span(sp);
+                    // 各市場的價差：最新一天哪個市場最貴、哪個最便宜
+                    final int ln = it.day.length - 1;
+                    final boolean spread = g != Prices.MEAT && ln >= 0 && it.hi[ln] > 0f && it.markets > 1 && !it.hiMkt.isEmpty();
+                    if (spread) r.d.st("最貴的市場", it.hiMkt + " " + nd(it.hi[ln], 1) + " 元").st("最便宜的市場", it.loMkt + " " + nd(it.lo[ln], 1) + " 元")
+                            .st("市場價差", nd(it.hi[ln] - it.lo[ln], 1) + " 元・" + it.markets + " 個市場");
                     if (h.length >= 2) {
                         float lo = h[0], hi = h[0], sum = 0f;
                         for (float x : h) {
@@ -2827,9 +2835,13 @@ final class Screens {
                         float avg = sum / h.length;
                         r.d.graph = true;
                         r.d.chart = h;
-                        r.d.ax(it.unit, "日期", it.spanDays(it.day.length > 45 ? 90 : 30));
+                        r.d.ax(it.unit, "日期", it.spanDays(sp));
                         r.d.base = avg;
-                        r.d.cap = Prices.md(it.firstDay(it.day.length > 45 ? 90 : 30)) + " 到 " + Prices.md(ld) + "・一個交易日一點・虛線是這段期間的平均";
+                        r.d.bandLo = g == Prices.MEAT ? null : it.spanRange(sp, 0);
+                        r.d.bandHi = r.d.bandLo == null ? null : it.spanRange(sp, 1);
+                        if (r.d.bandLo == null || r.d.bandHi == null || r.d.bandLo.length != h.length || r.d.bandHi.length != h.length) r.d.bandLo = r.d.bandHi = null;
+                        r.d.cap = Prices.md(it.firstDay(sp)) + " 到 " + Prices.md(ld) + "・一個交易日一點・虛線是這段期間的平均"
+                                + (r.d.bandLo != null ? "・色帶是各市場最低到最高" : "");
                         r.d.st("這段期間最高", nd(hi, 1) + " 元").st("最低", nd(lo, 1) + " 元").st("平均", nd(avg, 1) + " 元")
                                 .st("和平均比", sg((last - avg) / avg * 100.0, 0) + "%");
                     } else {
@@ -3091,6 +3103,10 @@ final class Screens {
                     lo = Math.min(lo, (float) d.base);
                     hi = Math.max(hi, (float) d.base);
                 }
+                if (d.bandLo != null && d.bandHi != null) {
+                    for (float f : d.bandLo) lo = Math.min(lo, f);
+                    for (float f : d.bandHi) hi = Math.max(hi, f);
+                }
                 float pad = (hi - lo) * 0.08f;
                 lo -= pad;
                 hi += pad;
@@ -3098,6 +3114,22 @@ final class Screens {
             if (hi - lo < 1e-6f) hi = lo + 1f;
             final float[] ar = axes(c, l, d, x, y, w, h, lo, hi, v.length);
             final float x0 = ar[0], x1 = ar[1], y0 = ar[2], y1 = ar[3];
+            final boolean band = d.bandLo != null && d.bandHi != null && d.bandLo.length == v.length && d.bandHi.length == v.length;
+            if (band) {
+                android.graphics.Path bp = new android.graphics.Path();
+                for (int i = 0; i < v.length; i++) {
+                    float px = (x0 + (x1 - x0) * i / (v.length - 1)) * u, py = (y1 - (y1 - y0) * Math.max(0f, Math.min(1f, (d.bandHi[i] - lo) / (hi - lo)))) * u;
+                    if (i == 0) bp.moveTo(px, py);
+                    else bp.lineTo(px, py);
+                }
+                for (int i = v.length - 1; i >= 0; i--)
+                    bp.lineTo((x0 + (x1 - x0) * i / (v.length - 1)) * u, (y1 - (y1 - y0) * Math.max(0f, Math.min(1f, (d.bandLo[i] - lo) / (hi - lo)))) * u);
+                bp.close();
+                PB.setShader(null);
+                PB.setStyle(Paint.Style.FILL);
+                PB.setColor(d.ccol & 0xFFFFFF | 0x33000000);
+                c.drawPath(bp, PB);
+            }
             android.graphics.Path p = new android.graphics.Path();
             for (int i = 0; i < v.length; i++) {
                 float px = (x0 + (x1 - x0) * i / (v.length - 1)) * u, py = (y1 - (y1 - y0) * Math.max(0f, Math.min(1f, (v[i] - lo) / (hi - lo)))) * u;
@@ -3115,7 +3147,7 @@ final class Screens {
             p.close();
             PB.setStyle(Paint.Style.FILL);
             PB.setColor(d.ccol & 0xFFFFFF | 0x1F000000);
-            c.drawPath(p, PB);
+            if (!band) c.drawPath(p, PB);
             if (d.base > 0) {
                 float py = (y1 - (y1 - y0) * (((float) d.base - lo) / (hi - lo))) * u;
                 PB.setColor(0x55FFFFFF);
