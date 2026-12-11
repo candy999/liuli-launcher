@@ -26,7 +26,23 @@ final class Backdrop {
     static final String[] NAMES = {"海報牆", "網格漸層", "光斑", "螺旋", "流線浪潮", "幾何三角", "波點圓圈", "光軌",
             "等高線", "光束", "純色", "純黑", "星空銀河", "深海",
             "柔極光", "極光簾", "漸層百葉", "色塊雜訊", "扭曲色帶", "特魯謝緞帶", "三色濃醬", "水彩暈染", "液態以太", "玉山星軌",
-            "神經網紋", "點陣軌道", "細胞鑲嵌", "融球", "星雲"};
+            "神經網紋", "點陣軌道", "細胞鑲嵌", "融球", "船底座星雲"};
+    /**
+     * 選單裡的順序（編號是存在設定裡的，不能動，所以另外排）：效果相近的放在一起——
+     * 海報牆｜星空與自然｜極光與漸層｜光｜流動的線｜幾何圖樣｜純色。
+     */
+    static final int[] ORDER = {WALL,
+            GALAXY, NEBULA, YUSHAN, DEEPSEA,
+            AURORA, CURTAIN, MESH, ETHER, WATERCOLOR, SAUCE, WARP, BLINDS, SIMPLEX,
+            BOKEH, BEAMS, TRAILS,
+            WAVES, CONTOUR, SPIRAL, NEURO,
+            TRIANGLES, DOTS, ORBIT, TRUCHET, VORONOI, METABALLS,
+            SOLID, BLACK};
+
+    static int orderPos(int style) {
+        for (int i = 0; i < ORDER.length; i++) if (ORDER[i] == style) return i;
+        return 0;
+    }
 
     static final float LW = 480f, LH = 270f;
     static final double TAU = Math.PI * 2;

@@ -11,7 +11,6 @@ final class BgParticles {
 
     BgParticles(Backdrop b) {
         this.b = b;
-        seedStars();
     }
 
     /** GL 環境重建：貼圖沒了，要重新生成、上傳。 */
@@ -19,9 +18,8 @@ final class BgParticles {
         auxOwner = -1;
         carinaAsked = false;
         carinaPending = null;
-        nebulaReady = false;
-        nebulaAsked = false;
-        nebulaPending = null;
+        galaxyAsked = false;
+        galaxyPending = null;
     }
 
     void build(int style) {
@@ -54,55 +52,7 @@ final class BgParticles {
         return (float) (v - Math.floor(v));
     }
 
-    // ---------------------------------------------------------------- 星空銀河
-
-    private static final float ANG = (float) Math.toRadians(-24.0), CA = (float) Math.cos(ANG), SA = (float) Math.sin(ANG);
-    // 星點照「星星數量」的上限（1.5 倍）備好；預設只畫前面原本那 1900／520 顆抽出來的
-    private static final int NCLOUD = 1900, NFIELD = 520, NCLOUD_ALL = 2850, NFIELD_ALL = 780, NET = 36, BRIGHT = 14;
-    private static final float[] CLOUD_ALPHA = {0f, 0.24f, 0.36f, 0.56f}, FIELD_ALPHA = {0.18f, 0.3f, 0.48f, 0.75f};
-    private final float[] clX = new float[NCLOUD_ALL], clY = new float[NCLOUD_ALL], clA = new float[NCLOUD_ALL];
-    private final float[] fdX = new float[NFIELD_ALL], fdY = new float[NFIELD_ALL], fdA = new float[NFIELD_ALL];
-    private int nCloud, nCloudDef;
-    private float starR = 1.05f;
-    private final float[] netX = new float[NET], netY = new float[NET];
-
-    /** 中線的彎曲：星點與星雲貼圖用同一條。 */
-    private static float bend(float u) {
-        return 7f * sin(u * 5.1f) + 4f * sin(u * 11.3f + 1f);
-    }
-
-    /**
-     * 星點位置只算一次。銀河的星在「銀河自己的座標」裡抽樣（垂直方向近似常態分佈、越靠中線越密、中段較厚），
-     * 再轉 -24° 到畫面上；最暗的一組不畫（太淡的點散在銀河裡像灰塵）。
-     */
-    private void seedStars() {
-        nCloud = 0;
-        for (int i = 0; i < NCLOUD_ALL; i++) {
-            if (i == NCLOUD) nCloudDef = nCloud;
-            float x = h(i, 101) * LW * 1.3f - LW * 0.15f;
-            float g = h(i, 102) + h(i, 103) + h(i, 104) + h(i, 105) - 2f;
-            float u = (x + LW * 0.15f) / (LW * 1.3f), q = (u - 0.55f) / 0.25f;
-            float thick = 0.1f + 0.07f * exp(-q * q);
-            float y = LH * 0.5f + bend((x - LW / 2f) / (LW * 1.15f) + 0.5f) + g * LH * thick;
-            int bucket = Math.min(3, (int) (Math.pow(h(i, 106), 2.2) * 4));
-            if (CLOUD_ALPHA[bucket] <= 0f) continue;
-            float dx = x - LW / 2f, dy = y - LH / 2f;
-            clX[nCloud] = LW / 2f + dx * CA - dy * SA;
-            clY[nCloud] = LH / 2f + dx * SA + dy * CA;
-            clA[nCloud++] = CLOUD_ALPHA[bucket];
-        }
-        for (int i = 0; i < NFIELD_ALL; i++) {
-            fdA[i] = FIELD_ALPHA[Math.min(3, (int) (Math.pow(h(i, 111), 2.6) * 4))];
-            fdX[i] = h(i, 112) * LW * 1.1f - LW * 0.05f;
-            fdY[i] = h(i, 113) * LH;
-        }
-    }
-
-    // ---- 星雲貼圖：碎形雜訊生成一次（背景執行緒），之後每格只是底色那一層多取一次貼圖
-    private static final int TW = 400, TH = 225;
-    private static final float MARGIN = 0.05f;
-    private volatile byte[] nebulaPending;
-    private boolean nebulaAsked, nebulaReady;
+    // ---------------------------------------------------------------- 共用的雜訊（別的樣式也在用）
 
     private static float nhash(int x, int y, int seed) {
         int v = x * 374761393 + y * 668265263 + seed * 1442695041;
@@ -129,187 +79,244 @@ final class BgParticles {
         return sum / norm;
     }
 
+    // ---------------------------------------------------------------- 星空銀河
+
+    // 四層：貼圖（銀河本身，照遠近位移）→ 遠的星 → 會閃的星 → 亮星（柔光、星芒）→ 最前面漂流的星點和它們之間的連線
+    private static final int GFAR = 1500, GMID = 620, GNEAR = 30, GNET = 64, GPULSE = 80;
+    private float[] gxX, gxY, gxA, gxDepth;
+    private byte[] gxC;
+    private volatile byte[] galaxyPending;
+    private boolean galaxyAsked;
+    private final float[] netX = new float[GNET], netY = new float[GNET], netZ = new float[GNET], netF = new float[GNET];
+    private final float[] plX = new float[GPULSE], plY = new float[GPULSE], plA = new float[GPULSE];
+    // 連線、星點、流星的顏色：星光的藍白，不跟主色
+    private static final float[] NETCOL = {0.72f, 0.84f, 1f}, PULSECOL = {1f, 0.95f, 0.86f};
+
     /**
-     * 銀河不是幾團光：沿著一條帶子、密度由中線往外遞減的雲團（碎形雜訊），被彎彎曲曲的暗塵帶切開；
-     * 核心偏暖、外圍偏冷，飽和度很低。貼圖涵蓋畫面的 110%（視差移動時邊緣不露空）。
+     * 星的位置只算一次。遠的和會閃的星有六成沿著銀河抽（越靠中線越密、塵埃暗帶裡少），其餘滿天均勻；亮星滿天均勻。
      */
-    private static byte[] buildNebula() {
-        float[] lum = new float[TW * TH], warm = new float[TW * TH];
-        for (int j = 0; j < TH; j++) {
-            for (int i = 0; i < TW; i++) {
-                float lx = -LW * MARGIN + (i + 0.5f) / TW * LW * (1f + 2f * MARGIN);
-                float ly = -LH * MARGIN + (j + 0.5f) / TH * LH * (1f + 2f * MARGIN);
-                float dx = lx - LW / 2f, dy = ly - LH / 2f;
-                float along = dx * CA + dy * SA, across = -dx * SA + dy * CA;
-                float u = along / (LW * 1.15f) + 0.5f;
-                float v = across - bend(u);
-                float q = (u - 0.55f) / 0.24f, core = exp(-q * q);
-                float thick = LH * (0.075f + 0.07f * core);
-                float prof = exp(-(v / thick) * (v / thick));
-                float cloud = fbm(along * 0.022f, across * 0.05f, 5, 11);
-                float fine = fbm(along * 0.09f, across * 0.12f, 3, 29);
-                float d = prof * (0.25f + 1.15f * cloud * cloud) * (0.75f + 0.5f * fine);
-                float w2 = v / (thick * 2.6f);
-                d += 0.18f * exp(-w2 * w2) * (0.6f + 0.8f * fbm(along * 0.015f, across * 0.03f, 3, 47));
-                float laneV = (v - 5f * (fbm(along * 0.03f, 0f, 3, 61) - 0.5f) * 2f) / (thick * 0.35f);
-                float dust = exp(-laneV * laneV) * Math.max(0f, fbm(along * 0.045f, across * 0.1f, 4, 73) - 0.35f) * 2.4f;
-                lum[j * TW + i] = d * (1f - Math.min(0.9f, dust));
-                warm[j * TW + i] = core * prof;
-            }
-        }
-        float[] tmp = new float[TW * TH];
-        for (int pass = 0; pass < 2; pass++) {   // 輕微暈開兩次
-            System.arraycopy(lum, 0, tmp, 0, lum.length);
-            for (int j = 1; j < TH - 1; j++) {
-                for (int i = 1; i < TW - 1; i++) {
-                    int p = j * TW + i;
-                    lum[p] = (4f * tmp[p] + 2f * (tmp[p - 1] + tmp[p + 1] + tmp[p - TW] + tmp[p + TW])
-                            + tmp[p - TW - 1] + tmp[p - TW + 1] + tmp[p + TW - 1] + tmp[p + TW + 1]) / 16f;
+    private void seedGalaxy() {
+        int n = GFAR + GMID + GNEAR;
+        gxX = new float[n];
+        gxY = new float[n];
+        gxA = new float[n];
+        gxC = new byte[n];
+        float[] uv = new float[2];
+        for (int i = 0; i < n; i++) {
+            boolean placed = false;
+            if (i < GFAR + GMID && h(i, 211) < 0.6f) {
+                for (int k = 0; k < 4 && !placed; k++) {          // 落在暗帶裡就重抽，最多四次
+                    float sAlong = h(i * 4 + k, 212) * 2.3f - 1.15f;
+                    float g = (h(i * 4 + k, 213) + h(i * 4 + k, 214) + h(i * 4 + k, 215) - 1.5f) * 1.5f;
+                    GalaxyTex.place(sAlong, g, uv);
+                    placed = uv[0] > -0.08f && uv[0] < 1.08f && uv[1] > -0.08f && uv[1] < 1.08f && h(i * 4 + k, 216) > 0.85f * GalaxyTex.lane(sAlong, g);
                 }
             }
+            if (!placed) {
+                uv[0] = h(i, 201) * 1.16f - 0.08f;
+                uv[1] = h(i, 202) * 1.16f - 0.08f;
+            }
+            gxX[i] = uv[0];
+            gxY[i] = uv[1];
+            float m = h(i, 203);
+            gxA[i] = i < GFAR ? 0.14f + 0.5f * m * m : i < GFAR + GMID ? 0.36f + 0.58f * m : 0.55f + 0.45f * m;
+            float t = h(i, 204);
+            gxC[i] = (byte) (t < 0.14f ? 0 : t < 0.38f ? 1 : t < 0.68f ? 2 : t < 0.88f ? 3 : 4);
         }
-        byte[] px = new byte[TW * TH * 3];
-        for (int p = 0; p < TW * TH; p++) {
-            float l = Math.min(1f, lum[p] * 0.55f), wm = warm[p];
-            px[p * 3] = (byte) (Math.min(1f, l * (0.86f + 0.14f * wm)) * 255f + 0.5f);
-            px[p * 3 + 1] = (byte) (Math.min(1f, l * (0.86f + 0.04f * wm)) * 255f + 0.5f);
-            px[p * 3 + 2] = (byte) (Math.min(1f, l * (0.95f - 0.2f * wm)) * 255f + 0.5f);
-        }
-        return px;
+        gxDepth = new float[(DNX + 1) * (DNY + 1)];
+        for (int j = 0; j <= DNY; j++) for (int i = 0; i <= DNX; i++) gxDepth[j * (DNX + 1) + i] = GalaxyTex.depth(i / (float) DNX, j / (float) DNY);
     }
 
-    private void star(float x, float y, float a, float[] col) {
-        b.ca[0] = col[0] * a;
-        b.ca[1] = col[1] * a;
-        b.ca[2] = col[2] * a;
-        b.ca[3] = a;
-        b.dot(x, y, starR);
+    private static float wrap(double v) {
+        return (float) ((v + 0.2) / 1.4 - Math.floor((v + 0.2) / 1.4)) * 1.4f - 0.2f;
     }
 
+    /**
+     * 銀河：算出來的銀河貼圖鋪滿畫面，上面三層星，最前面是一群沿著銀河方向慢慢漂流的星點。
+     * 視差：貼圖照每個格點的遠近位移（塵埃移得多、夜空移得少），星一層比一層移得多，漂流的星點各有遠近。
+     * 連線：兩個星點漂近了就連起來、漂遠了淡掉；連著的線上有光點從一頭跑到另一頭。焦點附近的連線比較亮，
+     * 移動焦點的那一下會再亮一下。
+     */
     private void galaxy() {
         final float W = b.W, H = b.H, k = b.k;
         final double t = b.at;
-        float par = -(b.fx - 0.5f), parY = -(b.fy - 0.5f);
-        final float many = Math.max(0f, Math.min(1.5f, b.par(0))), neb = b.par(2), netA = b.par(3), every = Math.max(1f, b.par(4));
-        starR = 1.05f * b.par(1);
-        // 數量 1 以下：原本的星抽掉一部分；1 以上：再加上多備的
-        final int nc = many <= 1f ? Math.round(nCloudDef * many) : nCloudDef + Math.round((nCloud - nCloudDef) * (many - 1f) * 2f);
-        final int nf = many <= 1f ? Math.round(NFIELD * many) : NFIELD + Math.round((NFIELD_ALL - NFIELD) * (many - 1f) * 2f);
-        if (auxOwner != Backdrop.GALAXY && nebulaReady) {   // 那張貼圖被「星雲」換掉了：重新生成
-            nebulaReady = false;
-            nebulaAsked = false;
-        }
-        if (!nebulaAsked) {
-            nebulaAsked = true;
+        if (gxX == null) seedGalaxy();
+        final float many = Math.max(0f, Math.min(1.5f, b.par(0))), size = b.par(1), bright = b.par(2), netA = b.par(3), every = Math.max(1f, b.par(4)), depthAmt = b.par(5);
+        if (auxOwner != Backdrop.GALAXY && !galaxyAsked) {
+            galaxyAsked = true;
             if (Backdrop.KEEP) {
-                nebulaPending = buildNebula();
+                galaxyPending = GalaxyTex.build();
             } else {
-                Thread th = new Thread(() -> nebulaPending = buildNebula(), "nebula");
+                final java.io.File dir = b.cacheDir;
+                Thread th = new Thread(() -> {
+                    long t0 = System.nanoTime();
+                    byte[] d = GalaxyTex.load(dir);
+                    android.util.Log.i("SnellGlass", "galaxy texture ms=" + (System.nanoTime() - t0) / 1000000);
+                    galaxyPending = d;
+                }, "galaxy");
                 th.setPriority(Thread.MIN_PRIORITY);
                 th.start();
             }
         }
-        if (nebulaPending != null) {
-            b.setAux(nebulaPending, TW, TH);
-            nebulaPending = null;
-            nebulaReady = true;
+        if (galaxyPending != null) {
+            b.setAux(galaxyPending, GalaxyTex.W, GalaxyTex.H);
+            galaxyPending = null;
+            galaxyAsked = false;
             auxOwner = Backdrop.GALAXY;
         }
-        // 銀河在很遠的地方：視差很小
-        float gx = par * W * 0.02f;
+        final boolean ready = auxOwner == Backdrop.GALAXY;
+        final float M = GalaxyTex.MARGIN;
+        // 焦點在中央時不位移；往右看，東西往左移。最大位移留在貼圖多出來的邊裡面。
+        final float px = -(b.fx - 0.5f) * 2f * depthAmt, py = -(b.fy - 0.5f) * 2f * depthAmt;
+        final float driftX = 0.006f * sin(t * 0.019), driftY = 0.005f * sin(t * 0.015 + 1.3);
 
-        // 深空（幾乎全黑、帶一點主色）＋ 星雲貼圖，一層畫完
-        c(c0, -10f, 0.5f, 0.018f);
-        c(c1, 14f, 0.55f, 0.045f);
-        float[] tint = b.hslV(0f, 0.5f, 0.72f);
-        for (int i = 0; i < 3; i++) b.auxTint[i] = nebulaReady ? (1f + (tint[i] - 1f) * 0.3f) * neb : 0f;
+        for (int i = 0; i < 3; i++) b.auxTint[i] = ready ? bright : 0f;
         b.mode(Backdrop.TEXADD);
-        b.vignette(0.35f);
-        final int nx = 32, ny = 18;
-        float gvx = LW * 0.3f, gvy = LH, gl = (gvx * gvx + gvy * gvy) * k;
+        b.vignette(0.3f);
         int first = b.vn;
-        for (int j = 0; j <= ny; j++) {
-            for (int i = 0; i <= nx; i++) {
-                float x = W * i / (float) nx, y = H * j / (float) ny;
-                float m = Math.max(0f, Math.min(1f, (x * gvx + y * gvy) / gl));
-                int o = b.vert(x, y, c0[0] + (c1[0] - c0[0]) * m, c0[1] + (c1[1] - c0[1]) * m, c0[2] + (c1[2] - c0[2]) * m, 1f) * Backdrop.VSZ;
+        for (int j = 0; j <= DNY; j++) {
+            for (int i = 0; i <= DNX; i++) {
+                float x = W * i / (float) DNX, y = H * j / (float) DNY, d = gxDepth[j * (DNX + 1) + i];
+                float sh = 0.005f + 0.024f * d;
+                int o = b.vert(x, y, 0.004f, 0.006f, 0.016f, 1f) * Backdrop.VSZ;
                 b.va[o + 5] = b.keep(x, y);
-                b.va[o + 6] = ((x - gx) / W + MARGIN) / (1f + 2f * MARGIN);
-                b.va[o + 7] = (y / H + MARGIN) / (1f + 2f * MARGIN);
+                b.va[o + 6] = (i / (float) DNX - px * sh + driftX + M) / (1f + 2f * M);
+                b.va[o + 7] = (j / (float) DNY - py * sh * 0.7f + driftY + M) / (1f + 2f * M);
             }
         }
-        for (int j = 0; j < ny; j++) {
-            for (int i = 0; i < nx; i++) {
-                int a = first + j * (nx + 1) + i;
-                b.quad(a, a + 1, a + nx + 2, a + nx + 1);
+        for (int j = 0; j < DNY; j++) {
+            for (int i = 0; i < DNX; i++) {
+                int a = first + j * (DNX + 1) + i;
+                b.quad(a, a + 1, a + DNX + 2, a + DNX + 1);
             }
         }
 
-        // 星點：銀河裡的細星（偏暖的白）跟著星雲，滿天的星（偏冷的白）視差稍大
+        final int farN = Math.min(GFAR, Math.round(GFAR / 1.5f * many)), midN = Math.min(GMID, Math.round(GMID / 1.5f * many));
+        final float[] ca = b.ca, cb = b.cb;
         b.mode(Backdrop.SPRITE);
-        Backdrop.hsl(40f, 0.15f, 0.9f, c2);
-        for (int i = 0; i < nc; i++) star(clX[i] * k + gx, clY[i] * k, clA[i], c2);
-        Backdrop.hsl(220f, 0.1f, 0.92f, c2);
-        float fpx = par * W * 0.04f, fpy = parY * H * 0.02f;
-        for (int i = 0; i < nf; i++) star(fdX[i] * k + fpx, fdY[i] * k + fpy, fdA[i], c2);
-
+        // 遠的星：跟銀河的恆星雲差不多遠
+        float fxs = px * W * 0.012f, fys = py * H * 0.009f;
+        for (int i = 0; i < farN; i++) {
+            float[] c = STARCOL[gxC[i]];
+            float a = gxA[i];
+            ca[0] = c[0] * a; ca[1] = c[1] * a; ca[2] = c[2] * a; ca[3] = 0f;
+            b.dot((gxX[i] + driftX) * W + fxs, (gxY[i] + driftY) * H + fys, 0.85f * size);
+        }
+        // 中間的星：會閃
+        float mxs = px * W * 0.026f, mys = py * H * 0.019f;
+        for (int q = 0; q < midN; q++) {
+            int i = GFAR + q;
+            float[] c = STARCOL[gxC[i]];
+            float a = gxA[i] * (0.7f + 0.3f * sin(t * (0.6 + 1.4 * h(i, 205)) + i * 1.9));
+            ca[0] = c[0] * a; ca[1] = c[1] * a; ca[2] = c[2] * a; ca[3] = 0f;
+            b.dot(gxX[i] * W + mxs, gxY[i] * H + mys, (1.1f + 0.5f * h(i, 206)) * size);
+        }
+        // 近的亮星：柔光、四道星芒
+        float nxs = px * W * 0.05f, nys = py * H * 0.036f;
         b.mode(Backdrop.BLEND);
-        // 少數亮星的柔光
-        for (int i = 0; i < BRIGHT; i++) {
-            Backdrop.hsl(h(i, 124) > 0.6f ? 30f : 215f, 0.35f, 0.85f, c2);
-            b.ringColor(0, c2, 0.17f, true);
-            b.ringColor(1, c2, 0.17f * 0.61f, true);
-            b.ringColor(2, c2, 0.17f * 0.14f, true);
-            b.ringColor(3, c2, 0f, true);
-            b.disc(h(i, 121) * W + fpx, h(i, 122) * H + fpy, 2.6f * k, 12, 0.33f, 0.66f);
+        for (int q = 0; q < GNEAR; q++) {
+            int i = GFAR + GMID + q;
+            float[] c = STARCOL[gxC[i]];
+            float big = 0.4f + h(i, 207), tw = 0.78f + 0.22f * sin(t * (0.5 + h(i, 208)) + i * 2.3);
+            float x = gxX[i] * W + nxs, y = gxY[i] * H + nys, a = gxA[i] * tw;
+            b.ringColor(0, c, 0.3f * a, true);
+            b.ringColor(1, c, 0.11f * a, true);
+            b.ringColor(2, c, 0.03f * a, true);
+            b.ringColor(3, c, 0f, true);
+            b.disc(x, y, (4f + 4.5f * big) * k * size, 14, 0.3f, 0.62f);
+            if (big < 0.9f) continue;                          // 只有最亮的幾顆有星芒
+            ca[0] = cb[0] = c[0]; ca[1] = cb[1] = c[1]; ca[2] = cb[2] = c[2]; ca[3] = cb[3] = 0f;
+            float len = (5f + 7f * big) * k * size;
+            for (int sp = 0; sp < 4; sp++) {
+                float ux = Backdrop.COS[sp * 64], uy = Backdrop.SIN[sp * 64], l = sp % 2 == 0 ? len : len * 0.8f;
+                b.seg(x, y, x + ux * l, y + uy * l, 1.1f * k * 0.5f + 0.5f, 0.42f * a, 0f);
+            }
         }
-        // 星座網：緩慢漂移的星點，彼此靠近時連出極細的線、遠離時淡去
-        for (int i = 0; i < NET; i++) {
-            netX[i] = (h(i, 41) * 1.2f - 0.1f) * W + 22f * k * sin(t * (0.05 + 0.07 * h(i, 43)) + i * 1.7) + fpx * 1.5f;
-            netY[i] = h(i, 42) * H + 16f * k * sin(t * (0.04 + 0.06 * h(i, 44)) + i * 2.3) + fpy * 1.5f;
+
+        // ---- 漂流的星點：沿著銀河的方向（往右上）慢慢流，各自左右擺；出了畫面外一段距離再從另一頭回來
+        final float ax = 0.857f, ay = -0.515f, aspect = W / H;
+        for (int i = 0; i < GNET; i++) {
+            float z = 0.55f + 0.95f * h(i, 43), turn = (h(i, 44) - 0.5f) * 0.9f;
+            double v = (0.0045 + 0.0065 * h(i, 45)) * z * t;
+            float dx = ax * (float) Math.cos(turn) - ay * (float) Math.sin(turn), dy = ax * (float) Math.sin(turn) + ay * (float) Math.cos(turn);
+            float u = wrap(h(i, 41) * 1.4 - 0.2 + dx * v), w = wrap(h(i, 42) * 1.4 - 0.2 + dy * v * aspect);
+            float sway = 0.02f * sin(t * (0.11 + 0.1 * h(i, 46)) + i * 1.7) + 0.011f * sin(t * (0.23 + 0.2 * h(i, 47)) + i * 0.9);
+            netX[i] = (u - dy * sway) * W + px * W * 0.055f * z;
+            netY[i] = (w + dx * sway * aspect) * H + py * H * 0.04f * z;
+            netZ[i] = z;
+            // 快要繞回去的時候先淡掉，回來再淡入
+            float edge = Math.min(Math.min(u + 0.2f, 1.2f - u), Math.min(w + 0.2f, 1.2f - w)) / 0.14f;
+            netF[i] = Math.max(0f, Math.min(1f, edge));
         }
-        b.colA(-6f, 0.35f, 0.8f, 1f, true);
-        System.arraycopy(b.ca, 0, b.cb, 0, 4);
-        float maxD = W * 0.17f;
-        for (int i = 0; i < NET && netA > 0f; i++) {
-            for (int j = i + 1; j < NET; j++) {
+        // 連線。焦點附近的比較亮；剛移動焦點的那一下更亮
+        final float fpx = (Float.isNaN(b.sfx) ? b.fx : b.sfx) * W, fpy = (Float.isNaN(b.sfx) ? b.fy : b.sfy) * H;
+        final float maxD = W * 0.165f, fr2 = (W * 0.24f) * (W * 0.24f), lw = Math.max(1f, 0.55f * k);
+        int np = 0;
+        ca[0] = cb[0] = NETCOL[0]; ca[1] = cb[1] = NETCOL[1]; ca[2] = cb[2] = NETCOL[2]; ca[3] = cb[3] = 0f;
+        for (int i = 0; i < GNET && netA > 0f; i++) {
+            if (netF[i] <= 0f) continue;
+            for (int j = i + 1; j < GNET; j++) {
                 float dx = netX[i] - netX[j], dy = netY[i] - netY[j];
-                if (Math.abs(dx) > maxD || Math.abs(dy) > maxD) continue;
+                if (Math.abs(dx) > maxD || Math.abs(dy) > maxD || netF[j] <= 0f) continue;
                 float dist = (float) Math.sqrt(dx * dx + dy * dy);
                 if (dist > maxD) continue;
-                float wave = 0.5f + 0.5f * sin(t * 0.3 + (i * 7 + j * 13) * 0.37);
-                float a = (float) Math.pow(1f - dist / maxD, 1.6) * netA * wave;
-                if (a < 0.015f) continue;
-                b.seg(netX[i], netY[i], netX[j], netY[j], 1f, a, a);
+                float near = 1f - dist / maxD, mx = (netX[i] + netX[j]) * 0.5f - fpx, my = (netY[i] + netY[j]) * 0.5f - fpy;
+                float focus = exp(-(mx * mx + my * my) / fr2);
+                float wave = 0.62f + 0.38f * sin(t * 0.45 + (i * 7 + j * 13) * 0.37);
+                float a = near * (float) Math.sqrt(near) * netA * wave * netF[i] * netF[j] * (1f - 0.65f * Math.abs(netZ[i] - netZ[j])) * (1f + focus * (1.1f + 1.6f * b.pulse));
+                if (a < 0.012f) continue;
+                a = Math.min(0.7f, a);
+                b.seg(netX[i], netY[i], netX[j], netY[j], lw, a * (0.55f + 0.45f * netZ[i] / 1.5f), a * (0.55f + 0.45f * netZ[j] / 1.5f));
+                // 沿線跑的光點：不是每條都有；連得越緊（越亮）的越明顯。後面拖一小段亮線
+                if (np < GPULSE && a > 0.03f && h(i * 67 + j, 48) > 0.42f) {
+                    boolean back = h(i * 67 + j, 49) > 0.5f;
+                    float ph = frac(t * (0.1 + 0.12 * h(i * 67 + j, 50)) + h(i * 67 + j, 55));
+                    float f = back ? 1f - ph : ph, f0 = back ? Math.min(1f, f + 0.16f) : Math.max(0f, f - 0.16f);
+                    float qx = netX[i] - dx * f, qy = netY[i] - dy * f, pa = Math.min(1f, a * 3.2f) * sin(ph * Math.PI);
+                    b.seg(netX[i] - dx * f0, netY[i] - dy * f0, qx, qy, lw, 0f, pa * 0.9f);
+                    plX[np] = qx;
+                    plY[np] = qy;
+                    plA[np++] = pa;
+                }
             }
         }
-        // 流星：約每 12 秒（可調）有四分之三的機會劃過一道
-        double ph = t / every;
-        int cyc = (int) Math.floor(ph);
-        float u = (float) (ph - cyc) * every;
-        if (u < 0.9f && h(cyc, 51) > 0.25f) {
-            float p = u / 0.9f, x0 = W * (0.2f + 0.6f * h(cyc, 52)), y0 = H * (0.05f + 0.3f * h(cyc, 53));
-            float dxs = W * 0.28f, dys = H * 0.16f, hx = x0 + dxs * p, hy = y0 + dys * p;
-            b.ca[0] = b.ca[1] = b.ca[2] = b.cb[0] = b.cb[1] = b.cb[2] = 1f;
-            b.ca[3] = b.cb[3] = 0f;
-            b.seg(hx - dxs * 0.22f, hy - dys * 0.22f, hx, hy, 0.7f * k, 0f, 0.7f * sin(p * Math.PI));
+        // 流星：約每 12 秒（可調）有四分之三的機會劃過一道，往左下落
+        double mph = t / every;
+        int cyc = (int) Math.floor(mph);
+        float mu = (float) (mph - cyc) * every;
+        if (mu < 0.95f && h(cyc, 51) > 0.25f) {
+            float p = mu / 0.95f, x0 = W * (0.3f + 0.65f * h(cyc, 52)), y0 = H * (0.03f + 0.3f * h(cyc, 53));
+            float dxs = -W * (0.2f + 0.1f * h(cyc, 54)), dys = H * 0.2f, hx = x0 + dxs * p, hy = y0 + dys * p, ma = 0.8f * sin(p * Math.PI);
+            ca[0] = cb[0] = 1f; ca[1] = cb[1] = 0.97f; ca[2] = cb[2] = 0.9f;
+            b.seg(hx - dxs * 0.26f, hy - dys * 0.26f, hx, hy, 0.8f * k, 0f, ma);
+            if (np < GPULSE) {
+                plX[np] = hx;
+                plY[np] = hy;
+                plA[np++] = ma;
+            }
         }
 
         b.mode(Backdrop.SPRITE);
-        b.colA(-6f, 0.25f, 0.9f, 1f, true);
-        final float[] ca = b.ca;
-        float nr = ca[0], ng = ca[1], nb = ca[2];
-        for (int i = 0; i < NET; i++) {
-            float tw = 0.6f * (0.6f + 0.4f * sin(t * (0.8 + h(i, 45)) + i));
-            ca[0] = nr * tw; ca[1] = ng * tw; ca[2] = nb * tw;
-            b.dot(netX[i], netY[i], 1.2f);
+        // 亮星的核心
+        for (int q = 0; q < GNEAR; q++) {
+            int i = GFAR + GMID + q;
+            float[] c = STARCOL[gxC[i]];
+            float a = Math.min(1f, gxA[i] * 1.2f);
+            ca[0] = (0.5f + 0.5f * c[0]) * a; ca[1] = (0.5f + 0.5f * c[1]) * a; ca[2] = (0.5f + 0.5f * c[2]) * a; ca[3] = 0f;
+            b.dot(gxX[i] * W + nxs, gxY[i] * H + nys, (1.4f + 0.9f * h(i, 207)) * size);
         }
-        // 會閃爍的亮星核心
-        for (int i = 0; i < BRIGHT; i++) {
-            float tw = 0.9f * (0.6f + 0.4f * sin(t * (0.7 + 1.5 * h(i, 123)) + i * 2.3));
-            Backdrop.hsl(h(i, 124) > 0.6f ? 30f : 215f, 0.2f, 0.95f, c2);
-            ca[0] = c2[0] * tw; ca[1] = c2[1] * tw; ca[2] = c2[2] * tw; ca[3] = 0f;
-            b.dot(h(i, 121) * W + fpx, h(i, 122) * H + fpy, 1.6f);
+        // 漂流的星點：近的大一點、亮一點，會閃
+        for (int i = 0; i < GNET; i++) {
+            if (netF[i] <= 0f) continue;
+            float z = netZ[i], tw = netF[i] * (0.5f + 0.3f * z / 1.5f) * (0.72f + 0.28f * sin(t * (0.8 + h(i, 56)) + i));
+            ca[0] = (0.5f + 0.5f * NETCOL[0]) * tw; ca[1] = (0.5f + 0.5f * NETCOL[1]) * tw; ca[2] = tw; ca[3] = 0f;
+            b.dot(netX[i], netY[i], (0.85f + 0.75f * z) * size);
+        }
+        // 光點
+        for (int i = 0; i < np; i++) {
+            float a = plA[i];
+            ca[0] = PULSECOL[0] * a; ca[1] = PULSECOL[1] * a; ca[2] = PULSECOL[2] * a; ca[3] = 0f;
+            b.dot(plX[i], plY[i], 1.35f * size);
         }
     }
 

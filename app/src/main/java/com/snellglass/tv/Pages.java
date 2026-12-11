@@ -854,8 +854,8 @@ final class Pages {
             Launcher.Row rnd = p.nav("隨機", "每次重新啟動時換一個", () -> ui.open(randomPool()));
             rnd.val = () -> conf.bgRandom ? "使用中・" + conf.pool.size() + " 個" : conf.pool.size() + " 個";
             for (int i = 0; i < Backdrop.COUNT; i++) {
-                final int s = i;
-                Launcher.Row r = p.add(Backdrop.NAMES[i], null);
+                final int s = Backdrop.ORDER[i];
+                Launcher.Row r = p.add(Backdrop.NAMES[s], null);
                 r.on = () -> !conf.bgRandom && (kept[0] ? conf.bg : before) == s;
                 r.ok = () -> {
                     conf.bg = s;
@@ -865,8 +865,8 @@ final class Pages {
                 };
             }
         });
-        page.sel = conf.bgRandom ? 0 : before + 1;
-        page.onMove = () -> conf.bg = page.sel == 0 ? before : page.sel - 1;
+        page.sel = conf.bgRandom ? 0 : Backdrop.orderPos(before) + 1;
+        page.onMove = () -> conf.bg = page.sel == 0 ? before : Backdrop.ORDER[page.sel - 1];
         page.onBack = () -> {
             if (!kept[0]) conf.bg = before;
         };
@@ -880,8 +880,8 @@ final class Pages {
             use.val = () -> conf.bgRandom ? "開" : "關";
             use.adj = (dir, rep) -> conf.bgRandom = !conf.bgRandom;
             for (int i = 0; i < Backdrop.COUNT; i++) {
-                final int s = i;
-                Launcher.Row r = p.add(Backdrop.NAMES[i], null);
+                final int s = Backdrop.ORDER[i];
+                Launcher.Row r = p.add(Backdrop.NAMES[s], null);
                 r.val = () -> conf.pool.contains(s) ? "✓" : "";
                 r.adj = (dir, rep) -> {
                     if (!conf.pool.remove(s)) conf.pool.add(s);

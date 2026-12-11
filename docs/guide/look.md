@@ -18,7 +18,7 @@
 
 ![背景樣式](../screenshots/styles.jpg)
 
-最新的一種「星雲」：
+最新的一種「船底座星雲」：
 
 ![星雲背景](../screenshots/nebula.jpg)
 
