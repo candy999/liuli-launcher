@@ -115,7 +115,7 @@ final class GalaxyTex {
 
     /** 取得貼圖：算過一次就存在快取資料夾，之後直接讀檔。畫法有改就換檔名。要在背景執行緒跑。 */
     static byte[] load(java.io.File dir) {
-        java.io.File f = dir == null ? null : new java.io.File(dir, "galaxy-3-" + W + "x" + H + ".rgb");
+        java.io.File f = dir == null ? null : new java.io.File(dir, "galaxy-4-" + W + "x" + H + ".rgb");
         if (f != null && f.length() == W * H * 3) {
             try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
                 byte[] d = new byte[W * H * 3];
@@ -145,9 +145,71 @@ final class GalaxyTex {
             {0.08f, -0.45f, 0.013f, 0.26f, 0}, {0.3f, 0.5f, 0.012f, 0.26f, 0}, {0.55f, -0.3f, 0.012f, 0.22f, 0},
             {-0.5f, -0.3f, 0.012f, 0.22f, 0}, {-0.2f, -1.1f, 0.028f, 0.12f, 1}, {0.44f, 0.95f, 0.024f, 0.1f, 1}};
 
+    /**
+     * 光暈：亮的地方的光往外暈開，蓋到旁邊的暗帶上——長時間曝光的照片裡，白色的恆星雲邊緣就是這樣糊進黑色裡的。
+     * 把亮部取出來縮成 1/4，模糊兩種大小再加回去：小的保持原色，大的帶一點黃。
+     */
+    private static void bloom(float[] px) {
+        final int bw = W / 4, bh = H / 4;
+        float[] src = new float[bw * bh * 3];
+        for (int j = 0; j < bh; j++) {
+            for (int i = 0; i < bw; i++) {
+                for (int ch = 0; ch < 3; ch++) {
+                    float sum = 0f;
+                    for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) sum += px[((j * 4 + y) * W + i * 4 + x) * 3 + ch];
+                    src[(j * bw + i) * 3 + ch] = Math.max(0f, sum / 16f - 0.1f);
+                }
+            }
+        }
+        float[] near = blur(src, bw, bh, 3), wide = blur(src, bw, bh, 9);
+        for (int j = 0; j < H; j++) {
+            float fy = Math.max(0f, Math.min(bh - 1.001f, (j + 0.5f) / 4f - 0.5f));
+            int y0 = (int) fy;
+            float ty = fy - y0;
+            for (int i = 0; i < W; i++) {
+                float fx = Math.max(0f, Math.min(bw - 1.001f, (i + 0.5f) / 4f - 0.5f));
+                int x0 = (int) fx, a = (y0 * bw + x0) * 3, b = a + bw * 3;
+                float tx = fx - x0;
+                for (int ch = 0; ch < 3; ch++) {
+                    float n = (near[a + ch] * (1f - tx) + near[a + 3 + ch] * tx) * (1f - ty) + (near[b + ch] * (1f - tx) + near[b + 3 + ch] * tx) * ty;
+                    float w = (wide[a + ch] * (1f - tx) + wide[a + 3 + ch] * tx) * (1f - ty) + (wide[b + ch] * (1f - tx) + wide[b + 3 + ch] * tx) * ty;
+                    px[(j * W + i) * 3 + ch] += 0.36f * n + 0.3f * w * (ch == 0 ? 1f : ch == 1 ? 0.9f : 0.62f);
+                }
+            }
+        }
+    }
+
+    /** 三次方框模糊（近似高斯），半徑 [r] 格。 */
+    private static float[] blur(float[] in, int w, int h, int r) {
+        float[] a = in.clone(), b = new float[in.length];
+        for (int pass = 0; pass < 3; pass++) {
+            for (int j = 0; j < h; j++) {
+                for (int ch = 0; ch < 3; ch++) {
+                    float sum = 0f;
+                    for (int i = -r; i <= r; i++) sum += a[(j * w + Math.max(0, Math.min(w - 1, i))) * 3 + ch];
+                    for (int i = 0; i < w; i++) {
+                        b[(j * w + i) * 3 + ch] = sum / (2 * r + 1);
+                        sum += a[(j * w + Math.min(w - 1, i + r + 1)) * 3 + ch] - a[(j * w + Math.max(0, i - r)) * 3 + ch];
+                    }
+                }
+            }
+            for (int i = 0; i < w; i++) {
+                for (int ch = 0; ch < 3; ch++) {
+                    float sum = 0f;
+                    for (int j = -r; j <= r; j++) sum += b[(Math.max(0, Math.min(h - 1, j)) * w + i) * 3 + ch];
+                    for (int j = 0; j < h; j++) {
+                        a[(j * w + i) * 3 + ch] = sum / (2 * r + 1);
+                        sum += b[(Math.min(h - 1, j + r + 1) * w + i) * 3 + ch] - b[(Math.max(0, j - r) * w + i) * 3 + ch];
+                    }
+                }
+            }
+        }
+        return a;
+    }
+
     /** 生成整張貼圖（RGB，第一列是畫面上緣）。要在背景執行緒跑。 */
     static byte[] build() {
-        final float[] px = new float[W * H * 3], tau = new float[W * H], dens = new float[W * H];
+        final float[] px = new float[W * H * 3], tau = new float[W * H], dens = new float[W * H], farK = new float[W * H];
         rows((j0, j1) -> {
             for (int j = j0; j < j1; j++) {
                 for (int i = 0; i < W; i++) {
@@ -191,13 +253,24 @@ final class GalaxyTex {
                     // 塵埃的外緣（有一點塵、還不濃）：後面的星光從這裡透出來
                     float rim = smooth(0.25f, 0.8f, t) * (1f - smooth(0.9f, 2f, t)) * smooth(0.38f, 0.7f, fbm(s * 7f + 5f, c * 7f, 3, 84));
 
+                    // 裂縫兩側各一排特別亮的恆星雲：照片裡最白的就是貼著暗帶的這兩道
+                    float side = Math.abs(rc) / w;
+                    float flank = gauss((side - 0.62f) / 0.3f) * (0.25f + 1.6f * cloud * cloud) * (0.6f + 0.8f * fine);
+                    lum += 0.5f * flank * along;
+
                     // ---- 星光的顏色：銀心暖黃，帶子本身奶白，旋臂和外圍偏藍白
                     float warm = sat(bulge * 1.15f), cool = sat(1f - core * 0.9f) * 0.8f;
-                    float cr = 1f + 0f * warm - 0.3f * cool, cg = 0.9f - 0.11f * warm - 0.12f * cool + 0.02f, cb = 0.8f - 0.36f * warm + 0.2f * cool;
+                    // 貼著暗帶的亮雲是白裡帶一點淡紫
+                    float wh = sat(flank * 0.9f) * (1f - 0.6f * warm);
+                    float cr = 1f - 0.3f * cool, cg = 0.92f - 0.1f * warm - 0.12f * cool + 0.03f * wh, cb = 0.84f - 0.36f * warm + 0.18f * cool + 0.16f * wh;
 
                     // ---- 夜空
                     float sky = 0.7f + 0.6f * fbm(x * 1.2f, y * 1.2f, 3, 71);
                     float glow = (float) Math.exp(-(1f - v) / 0.16f);          // 靠下緣的大氣輝光
+                    // 離銀河遠的地方壓暗：那裡是放時鐘、天氣和文字的位置
+                    float far = 0.42f + 0.58f * gauss(q / 3.4f);
+                    sky *= far;
+                    glow *= 0.45f;
                     float r = 0.010f * sky + 0.06f * glow, g = 0.021f * sky + 0.038f * glow, b = 0.052f * sky + 0.02f * glow;
                     // 帶子周圍很淡的藍色散射
                     float haze = gauss(q / 3.6f) * (0.5f + 0.5f * core);
@@ -206,14 +279,15 @@ final class GalaxyTex {
                     b += 0.058f * haze;
 
                     // 星光被塵埃擋掉：藍的擋得多、紅的擋得少
-                    float l2 = lum * 0.8f;
+                    float l2 = lum * 0.7f;
                     r += l2 * cr * (float) Math.exp(-t * 0.82f);
                     g += l2 * cg * (float) Math.exp(-t * 1.14f);
                     b += l2 * cb * (float) Math.exp(-t * 1.5f);
                     // 最濃的地方帶一點很暗的紫
                     float deep = smooth(1.4f, 3f, t);
-                    r += 0.007f * deep;
-                    b += 0.016f * deep;
+                    r += 0.012f * deep;
+                    g += 0.002f * deep;
+                    b += 0.02f * deep;
                     // 塵埃後面透出來的光：靠銀心是暖白，往兩頭轉成紅紫。很淡，只是把暗帶的邊襯出來
                     float hot = sat(core * 1.2f), back = rim * along * prof * 0.085f;
                     r += back;
@@ -242,6 +316,7 @@ final class GalaxyTex {
                     px[p + 2] = b;
                     tau[j * W + i] = t;
                     dens[j * W + i] = along * prof;
+                    farK[j * W + i] = gauss(q / 3.4f);
                 }
             }
         });
@@ -252,7 +327,8 @@ final class GalaxyTex {
             int q = j * W + i;
             boolean inBand = n % 6 != 0;
             if (inBand && BgNoise.hash(n, 19, 305) > dens[q] * 1.1f) continue;
-            float m = BgNoise.hash(n, 13, 303), m3 = m * m * m, m9 = m3 * m3 * m3, a = (0.026f + 0.09f * m3 + 0.85f * m9 * m9 * m) * (float) Math.exp(-tau[q] * (inBand ? 1.1f : 0.5f));
+            if (!inBand && BgNoise.hash(n, 19, 305) > 0.35f + 0.65f * farK[q]) continue;
+            float m = BgNoise.hash(n, 13, 303), m3 = m * m * m, m9 = m3 * m3 * m3, a = (0.026f + 0.09f * m3 + 0.85f * m9 * m9 * m) * (float) Math.exp(-tau[q] * (inBand ? 1.1f : 0.5f)) * (0.55f + 0.45f * farK[q]);
             float tc = BgNoise.hash(n, 17, 304);
             if (tau[q] > 1.5f && BgNoise.hash(n, 23, 306) < 0.05f) {      // 墨裡面零星的幾顆：紫的、藍的，不被擋
                 boolean violet = tc < 0.55f;
@@ -279,6 +355,7 @@ final class GalaxyTex {
                 }
             }
         }
+        bloom(px);
         byte[] out = new byte[W * H * 3];
         for (int p = 0; p < W * H; p++) {
             // 壓進 0～1（亮的地方慢慢飽和，不會一片死白），飽和度只拉一點點——真的銀河顏色很淡

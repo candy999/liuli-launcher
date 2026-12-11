@@ -120,6 +120,7 @@ final class BgParticles {
             gxY[i] = uv[1];
             float m = h(i, 203);
             gxA[i] = i < GFAR ? 0.14f + 0.5f * m * m : i < GFAR + GMID ? 0.36f + 0.58f * m : 0.55f + 0.45f * m;
+            if (!placed && i < GFAR + GMID) gxA[i] *= 0.6f;       // 銀河外面的星暗一點：那裡是文字的位置
             float t = h(i, 204);
             gxC[i] = (byte) (t < 0.14f ? 0 : t < 0.38f ? 1 : t < 0.68f ? 2 : t < 0.88f ? 3 : 4);
         }
@@ -172,7 +173,7 @@ final class BgParticles {
 
         for (int i = 0; i < 3; i++) b.auxTint[i] = ready ? bright : 0f;
         b.mode(Backdrop.TEXADD);
-        b.vignette(0.3f);
+        b.vignette(0.46f);
         int first = b.vn;
         for (int j = 0; j <= DNY; j++) {
             for (int i = 0; i <= DNX; i++) {
