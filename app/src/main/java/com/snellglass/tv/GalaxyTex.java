@@ -8,7 +8,7 @@ package com.snellglass.tv;
  * 2. 銀河本身是數不清、分不開的星光：沿著一條帶子，中線最亮往兩邊淡掉；核心（銀心）那一段比較寬、比較亮、偏暖黃，
  *    往兩頭的旋臂變窄、變淡、偏藍白。亮度不是均勻的，是一團一團的恆星雲。
  * 3. 塵埃：擋在星光前面的暗雲。主要的一條「大裂縫」沿著中線、略偏一邊，往右上分岔成兩股；核心附近另外有幾條
- *    往外伸的細暗紋。塵埃擋藍光比擋紅光多，所以暗帶的邊緣是褐色的——這裡照消光的算法做，不是另外塗顏色。
+ *    一朵一朵往外散的暗雲（不畫細絲：細線看起來像刮痕）。塵埃擋藍光比擋紅光多，所以暗帶的邊緣是褐色的——這裡照消光的算法做，不是另外塗顏色。
  * 4. 發射星雲：暗帶邊上幾個粉紅色的小亮斑（氫的紅光），一兩個偏藍。
  * 5. 星：幾萬顆烤在貼圖裡，銀河裡密、外面疏，被塵埃擋住的地方幾乎沒有。亮的星由背景另外畫。
  *
@@ -28,19 +28,6 @@ final class GalaxyTex {
 
     private static float fbm(float x, float y, int oct, int seed) {
         return BgNoise.fbm(x, y, oct, seed);
-    }
-
-    /** 脊狀雜訊：0～1，1 是脊線。拿來畫絲狀的塵埃。 */
-    private static float ridge(float x, float y, int oct, int seed) {
-        float sum = 0f, amp = 0.5f, f = 1f, norm = 0f;
-        for (int o = 0; o < oct; o++) {
-            float n = 1f - Math.abs(2f * BgNoise.noise(x * f, y * f, seed + o * 31) - 1f);
-            sum += amp * n * n;
-            norm += amp;
-            amp *= 0.55f;
-            f *= 2.07f;
-        }
-        return sum / norm;
     }
 
     private static float sat(float v) {
@@ -115,7 +102,7 @@ final class GalaxyTex {
 
     /** 取得貼圖：算過一次就存在快取資料夾，之後直接讀檔。畫法有改就換檔名。要在背景執行緒跑。 */
     static byte[] load(java.io.File dir) {
-        java.io.File f = dir == null ? null : new java.io.File(dir, "galaxy-4-" + W + "x" + H + ".rgb");
+        java.io.File f = dir == null ? null : new java.io.File(dir, "galaxy-5-" + W + "x" + H + ".rgb");
         if (f != null && f.length() == W * H * 3) {
             try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
                 byte[] d = new byte[W * H * 3];
@@ -231,24 +218,25 @@ final class GalaxyTex {
                     lum += 0.26f * gauss((s - 0.24f) / 0.07f) * gauss((cm + 0.25f * w) / (0.4f * w)) * (0.6f + 0.8f * fine);
                     lum += 0.2f * gauss((s + 0.56f) / 0.09f) * gauss((cm - 0.2f * w) / (0.45f * w)) * (0.6f + 0.8f * fine);
 
-                    // ---- 塵埃（消光量 t）
-                    float rc = c - rift(s) + 0.05f * (fbm(s * 6.5f, c * 6.5f, 3, 63) - 0.5f);
-                    float rz = ridge(wx * 3.4f + 1.3f, wy * 7.5f, 4, 41), rz2 = ridge(wx * 6f, wy * 12f + 3f, 3, 43);
-                    // 大裂縫：中間濃、邊緣被絲狀的雜訊咬成鋸齒
-                    float t = 2.8f * gauss(rc / (0.34f * w)) * (0.3f + 1.1f * rz) * (0.34f + 0.66f * core + 0.22f * gauss((s - 0.45f) / 0.3f));
+                    // ---- 塵埃（消光量 t）。真的塵埃是雲，不是線：一團一團、邊緣捲曲、往外一朵一朵散開。
+                    // 所以全部用雲狀的雜訊畫，座標先推歪兩層（大的推出團塊，小的推出捲邊），濃淡用寬的過渡，不畫細絲
+                    float d1x = s + 0.2f * (fbm(s * 2.4f + 1f, c * 2.4f, 3, 41) - 0.5f), d1y = c + 0.16f * (fbm(s * 2.4f + 6f, c * 2.4f + 3f, 3, 42) - 0.5f);
+                    float d2x = d1x + 0.075f * (fbm(d1x * 7f, d1y * 7f, 3, 43) - 0.5f), d2y = d1y + 0.075f * (fbm(d1x * 7f + 4f, d1y * 7f + 8f, 3, 44) - 0.5f);
+                    float wd = width(d2x), rc = d2y - rift(d2x);
+                    float billow = fbm(d2x * 4.2f, d2y * 8.5f, 5, 45), grain = fbm(d2x * 12f, d2y * 17f, 4, 46);
+                    // 大裂縫：一串相連的雲團，有濃有淡、有缺口
+                    float t = 3f * gauss(rc / (0.37f * wd)) * smooth(0.22f, 0.72f, billow * 1.25f) * (0.72f + 0.56f * grain)
+                            * (0.36f + 0.64f * core + 0.22f * gauss((s - 0.45f) / 0.3f));
                     // 往右上分出去的第二股
-                    float split = smooth(S0 + 0.05f, S0 + 0.75f, s), rc2 = rc + (0.55f * w + 0.03f) * split;
-                    t += 1.7f * split * gauss(rc2 / (0.22f * w)) * (0.25f + 1.1f * rz2);
-                    // 銀心附近往外伸的暗紋：方向和帶子斜交，座標先推歪才不會是直線
-                    float bx = s + 0.16f * (fbm(s * 3.3f, c * 3.3f, 3, 51) - 0.5f), by = c + 0.16f * (fbm(s * 3.3f + 7f, c * 3.3f + 2f, 3, 52) - 0.5f);
-                    float ox = bx * 0.7f + by * 0.71f, oy = -bx * 0.71f + by * 0.7f;
-                    float streak = ridge(ox * 2.6f, oy * 6.5f, 4, 53);
-                    t += 1.25f * smooth(0.5f, 0.85f, streak) * gauss(q / 1.4f) * gauss((s - S0 - 0.05f) / 0.5f);
-                    // 零碎的暗雲
-                    t += 1.1f * smooth(0.56f, 0.8f, fbm(wx * 5.5f + 9f, wy * 10f, 4, 57)) * gauss(q / 1.3f);
-                    // 裂縫兩邊往外暈開的薄塵：像墨在水裡散開，一團一團、很淡
-                    float puff = fbm(wx * 3.6f + 2f, wy * 6.5f, 4, 45);
-                    t += 0.9f * gauss(rc / (0.85f * w)) * Math.max(0f, puff - 0.42f) * (0.5f + core);
+                    float split = smooth(S0 + 0.05f, S0 + 0.75f, s), rc2 = rc + (0.55f * wd + 0.03f) * split;
+                    t += 1.7f * split * gauss(rc2 / (0.25f * wd)) * smooth(0.26f, 0.74f, fbm(d2x * 5.5f + 3f, d2y * 10f, 4, 47) * 1.2f);
+                    // 從裂縫往兩邊散出去的雲朵：離裂縫越遠越少，銀心附近最多
+                    float plume = smooth(0.45f, 0.74f, fbm(d2x * 3.1f + 9f, d2y * 5.2f, 5, 53));
+                    t += 2f * plume * gauss(rc / (1.2f * wd)) * (0.55f + 0.45f * grain) * gauss((s - S0 - 0.05f) / 0.55f);
+                    // 更外面零星的幾朵
+                    t += 0.9f * smooth(0.58f, 0.82f, fbm(d2x * 5.2f + 19f, d2y * 8.5f, 4, 57)) * gauss(q / 1.3f);
+                    // 最外圈很淡的薄塵
+                    t += 0.8f * gauss(rc / (0.9f * wd)) * Math.max(0f, billow - 0.44f) * (0.5f + core);
                     t *= 0.85f + 0.3f * fbm(x * 6f, y * 6f, 2, 59);
                     // 塵埃的外緣（有一點塵、還不濃）：後面的星光從這裡透出來
                     float rim = smooth(0.25f, 0.8f, t) * (1f - smooth(0.9f, 2f, t)) * smooth(0.38f, 0.7f, fbm(s * 7f + 5f, c * 7f, 3, 84));
