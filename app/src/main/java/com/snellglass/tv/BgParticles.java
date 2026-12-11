@@ -90,6 +90,10 @@ final class BgParticles {
     private final float[] netX = new float[GNET], netY = new float[GNET], netZ = new float[GNET], netF = new float[GNET];
     private final float[] plX = new float[GPULSE], plY = new float[GPULSE], plA = new float[GPULSE];
     // 連線、星點、流星的顏色：星光的藍白，不跟主色
+    // 星的顏色：橘、暖白、白、藍白、藍、紫。銀河裡的星藍和紫的比例高（年輕的亮星）
+    private static final float[][] GCOL = {{1f, 0.62f, 0.34f}, {1f, 0.86f, 0.66f}, {1f, 1f, 1f}, {0.72f, 0.84f, 1f}, {0.42f, 0.6f, 1f}, {0.74f, 0.5f, 1f}};
+    /** 最前面幾顆是特別大的亮星，放在銀河附近。 */
+    private static final int GBIG = 7;
     private static final float[] NETCOL = {0.72f, 0.84f, 1f}, PULSECOL = {1f, 0.95f, 0.86f};
 
     /**
@@ -122,7 +126,14 @@ final class BgParticles {
             gxA[i] = i < GFAR ? 0.14f + 0.5f * m * m : i < GFAR + GMID ? 0.36f + 0.58f * m : 0.55f + 0.45f * m;
             if (!placed && i < GFAR + GMID) gxA[i] *= 0.6f;       // 銀河外面的星暗一點：那裡是文字的位置
             float t = h(i, 204);
-            gxC[i] = (byte) (t < 0.14f ? 0 : t < 0.38f ? 1 : t < 0.68f ? 2 : t < 0.88f ? 3 : 4);
+            if (i >= GFAR + GMID && i < GFAR + GMID + GBIG) {      // 大星：沿著銀河放，白、藍、紫
+                GalaxyTex.place(h(i, 217) * 1.7f - 0.85f, (h(i, 218) - 0.5f) * 2.2f, uv);
+                gxX[i] = uv[0];
+                gxY[i] = uv[1];
+                gxA[i] = 1f;
+                gxC[i] = (byte) (t < 0.4f ? 2 : t < 0.7f ? 4 : t < 0.88f ? 5 : 1);
+            } else if (placed) gxC[i] = (byte) (t < 0.08f ? 0 : t < 0.24f ? 1 : t < 0.46f ? 2 : t < 0.64f ? 3 : t < 0.84f ? 4 : 5);
+            else gxC[i] = (byte) (t < 0.14f ? 0 : t < 0.38f ? 1 : t < 0.68f ? 2 : t < 0.88f ? 3 : 4);
         }
         gxDepth = new float[(DNX + 1) * (DNY + 1)];
         for (int j = 0; j <= DNY; j++) for (int i = 0; i <= DNX; i++) gxDepth[j * (DNX + 1) + i] = GalaxyTex.depth(i / (float) DNX, j / (float) DNY);
@@ -198,7 +209,7 @@ final class BgParticles {
         // 遠的星：跟銀河的恆星雲差不多遠
         float fxs = px * W * 0.012f, fys = py * H * 0.009f;
         for (int i = 0; i < farN; i++) {
-            float[] c = STARCOL[gxC[i]];
+            float[] c = GCOL[gxC[i]];
             float a = gxA[i];
             ca[0] = c[0] * a; ca[1] = c[1] * a; ca[2] = c[2] * a; ca[3] = 0f;
             b.dot((gxX[i] + driftX) * W + fxs, (gxY[i] + driftY) * H + fys, 0.85f * size);
@@ -207,7 +218,7 @@ final class BgParticles {
         float mxs = px * W * 0.026f, mys = py * H * 0.019f;
         for (int q = 0; q < midN; q++) {
             int i = GFAR + q;
-            float[] c = STARCOL[gxC[i]];
+            float[] c = GCOL[gxC[i]];
             float a = gxA[i] * (0.7f + 0.3f * sin(t * (0.6 + 1.4 * h(i, 205)) + i * 1.9));
             ca[0] = c[0] * a; ca[1] = c[1] * a; ca[2] = c[2] * a; ca[3] = 0f;
             b.dot(gxX[i] * W + mxs, gxY[i] * H + mys, (1.1f + 0.5f * h(i, 206)) * size);
@@ -217,8 +228,8 @@ final class BgParticles {
         b.mode(Backdrop.BLEND);
         for (int q = 0; q < GNEAR; q++) {
             int i = GFAR + GMID + q;
-            float[] c = STARCOL[gxC[i]];
-            float big = 0.4f + h(i, 207), tw = 0.78f + 0.22f * sin(t * (0.5 + h(i, 208)) + i * 2.3);
+            float[] c = GCOL[gxC[i]];
+            float big = 0.4f + h(i, 207) + (q < GBIG ? 1.1f : 0f), tw = 0.78f + 0.22f * sin(t * (0.5 + h(i, 208)) + i * 2.3);
             float x = gxX[i] * W + nxs, y = gxY[i] * H + nys, a = gxA[i] * tw;
             b.ringColor(0, c, 0.3f * a, true);
             b.ringColor(1, c, 0.11f * a, true);
@@ -301,10 +312,10 @@ final class BgParticles {
         // 亮星的核心
         for (int q = 0; q < GNEAR; q++) {
             int i = GFAR + GMID + q;
-            float[] c = STARCOL[gxC[i]];
+            float[] c = GCOL[gxC[i]];
             float a = Math.min(1f, gxA[i] * 1.2f);
             ca[0] = (0.5f + 0.5f * c[0]) * a; ca[1] = (0.5f + 0.5f * c[1]) * a; ca[2] = (0.5f + 0.5f * c[2]) * a; ca[3] = 0f;
-            b.dot(gxX[i] * W + nxs, gxY[i] * H + nys, (1.4f + 0.9f * h(i, 207)) * size);
+            b.dot(gxX[i] * W + nxs, gxY[i] * H + nys, (1.4f + 0.9f * h(i, 207) + (q < GBIG ? 1.3f : 0f)) * size);
         }
         // 漂流的星點：近的大一點、亮一點，會閃
         for (int i = 0; i < GNET; i++) {

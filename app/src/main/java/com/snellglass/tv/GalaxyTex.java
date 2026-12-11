@@ -102,7 +102,7 @@ final class GalaxyTex {
 
     /** 取得貼圖：算過一次就存在快取資料夾，之後直接讀檔。畫法有改就換檔名。要在背景執行緒跑。 */
     static byte[] load(java.io.File dir) {
-        java.io.File f = dir == null ? null : new java.io.File(dir, "galaxy-5-" + W + "x" + H + ".rgb");
+        java.io.File f = dir == null ? null : new java.io.File(dir, "galaxy-6-" + W + "x" + H + ".rgb");
         if (f != null && f.length() == W * H * 3) {
             try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(f))) {
                 byte[] d = new byte[W * H * 3];
@@ -130,7 +130,9 @@ final class GalaxyTex {
     private static final float[][] KNOTS = {
             {-0.33f, 0.5f, 0.015f, 0.3f, 0}, {-0.14f, 0.66f, 0.02f, 0.34f, 0}, {-0.06f, 0.46f, 0.009f, 0.34f, 0},
             {0.08f, -0.45f, 0.013f, 0.26f, 0}, {0.3f, 0.5f, 0.012f, 0.26f, 0}, {0.55f, -0.3f, 0.012f, 0.22f, 0},
-            {-0.5f, -0.3f, 0.012f, 0.22f, 0}, {-0.2f, -1.1f, 0.028f, 0.12f, 1}, {0.44f, 0.95f, 0.024f, 0.1f, 1}};
+            {-0.5f, -0.3f, 0.012f, 0.22f, 0}, {-0.2f, -1.1f, 0.028f, 0.12f, 1}, {0.44f, 0.95f, 0.024f, 0.1f, 1},
+            // 2＝暗帶中間透出來的年輕星團：一片淡淡的藍紫色
+            {0.2f, 0.22f, 0.05f, 0.3f, 2}, {-0.04f, 0.1f, 0.04f, 0.26f, 2}, {-0.4f, 0.3f, 0.045f, 0.24f, 2}, {0.5f, 0.05f, 0.04f, 0.2f, 2}, {-0.22f, 0.4f, 0.03f, 0.2f, 2}};
 
     /**
      * 光暈：亮的地方的光往外暈開，蓋到旁邊的暗帶上——長時間曝光的照片裡，白色的恆星雲邊緣就是這樣糊進黑色裡的。
@@ -237,7 +239,8 @@ final class GalaxyTex {
                     t += 0.9f * smooth(0.58f, 0.82f, fbm(d2x * 5.2f + 19f, d2y * 8.5f, 4, 57)) * gauss(q / 1.3f);
                     // 最外圈很淡的薄塵
                     t += 0.8f * gauss(rc / (0.9f * wd)) * Math.max(0f, billow - 0.44f) * (0.5f + core);
-                    t *= 0.85f + 0.3f * fbm(x * 6f, y * 6f, 2, 59);
+                    // 斑駁：塵埃不是均勻的一片，近看是一塊濃一塊淡
+                    t *= (0.85f + 0.3f * fbm(x * 6f, y * 6f, 2, 59)) * (0.55f + 0.9f * fbm(x * 15f, y * 15f, 3, 58));
                     // 塵埃的外緣（有一點塵、還不濃）：後面的星光從這裡透出來
                     float rim = smooth(0.25f, 0.8f, t) * (1f - smooth(0.9f, 2f, t)) * smooth(0.38f, 0.7f, fbm(s * 7f + 5f, c * 7f, 3, 84));
 
@@ -287,8 +290,12 @@ final class GalaxyTex {
                         float ds = s - kn[0], dc = cm - kn[1] * width(kn[0]);
                         float rr = (ds * ds + dc * dc) / (kn[2] * kn[2]);
                         if (rr > 9f) continue;
-                        float e = (float) Math.exp(-rr) * kn[3] * (0.45f + 1.1f * fbm(s * 38f, c * 38f, 3, 81)) * (float) Math.exp(-t * 0.5f);
-                        if (kn[4] == 0f) {
+                        float e = (float) Math.exp(-rr) * kn[3] * (0.45f + 1.1f * fbm(s * 38f, c * 38f, 3, 81)) * (float) Math.exp(-t * (kn[4] == 2f ? 0.22f : 0.5f));
+                        if (kn[4] == 2f) {
+                            r += e * 0.62f;
+                            g += e * 0.6f;
+                            b += e;
+                        } else if (kn[4] == 0f) {
                             r += e;
                             g += e * 0.26f;
                             b += e * 0.4f;
@@ -340,6 +347,35 @@ final class GalaxyTex {
                     px[p + o] += cr * h;
                     px[p + o + 1] += cg * h;
                     px[p + o + 2] += cb * h;
+                }
+            }
+        }
+        // ---- 銀河中間的藍星和紫星：年輕的亮星，顏色很飽和，一小群一小群聚在暗帶附近
+        for (int cl = 0; cl < 22; cl++) {
+            float cs = BgNoise.hash(cl, 3, 321) * 1.8f - 0.9f, cc = rift(cs) + (BgNoise.hash(cl, 5, 322) - 0.5f) * 1.3f * width(cs);
+            float rad = 0.014f + 0.04f * BgNoise.hash(cl, 7, 323);
+            boolean violet = BgNoise.hash(cl, 9, 324) < 0.45f;
+            int count = 26 + (int) (60 * BgNoise.hash(cl, 11, 325));
+            for (int n = 0; n < count; n++) {
+                double ang = BgNoise.hash(cl * 131 + n, 13, 326) * Math.PI * 2, rr = rad * Math.sqrt(-Math.log(1e-3 + BgNoise.hash(cl * 131 + n, 15, 327))) * 0.75;
+                float ps = cs + (float) (Math.cos(ang) * rr), pc = cc + (float) (Math.sin(ang) * rr);
+                float u = (CX + ps * AX + pc * NX) / ASPECT, v = CY + ps * AY + pc * NY;
+                int i = (int) ((u + MARGIN) / (1f + 2f * MARGIN) * W), j = (int) ((v + MARGIN) / (1f + 2f * MARGIN) * H);
+                if (i < 2 || j < 2 || i >= W - 2 || j >= H - 2) continue;
+                float m = BgNoise.hash(cl * 131 + n, 17, 328), a = 0.14f + 0.95f * m * m * m;
+                boolean vi = violet ^ (BgNoise.hash(cl * 131 + n, 19, 329) < 0.25f);
+                float cr = vi ? 0.7f : 0.34f, cg = vi ? 0.36f : 0.56f, cb = 1f;
+                int p = (j * W + i) * 3;
+                px[p] += cr * a;
+                px[p + 1] += cg * a;
+                px[p + 2] += cb * a;
+                if (a > 0.4f) {
+                    float h = a * 0.3f;
+                    for (int o : new int[]{-3, 3, -W * 3, W * 3}) {
+                        px[p + o] += cr * h;
+                        px[p + o + 1] += cg * h;
+                        px[p + o + 2] += cb * h;
+                    }
                 }
             }
         }
