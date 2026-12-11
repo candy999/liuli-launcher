@@ -1386,7 +1386,7 @@ final class Launcher {
     private void openBar(int card) {
         int m = barTexMode;
         if (m == Geek.ARTS) {
-            if (card >= 0 && card < 4) artsScreen.cat = card;
+            if (card >= 0 && card < 5) artsScreen.cat = Arts.ORDER[card];
             openFull(artsScreen);
         } else if (m == Geek.GEEK || m == Geek.FINANCE || m == Geek.LIFE || m == Geek.WEATHER) {
             if (panelScreen.type != m) panelScreen.tab = 0;

@@ -1066,58 +1066,78 @@ final class Geek {
     private void paintArts() {
         final Arts ar = arts;
         long tick = ms() / PAGE_MS;
-        final int n = 4, SHOWN = 8;
+        final int n = 5, SHOWN = 8;                      // 欄：藝文新聞、展覽、演出、節慶活動、院線票房
         float[] want = new float[n];
         Arts.Item[][] ls = new Arts.Item[n][];
         for (int k = 0; k < 3; k++) {
-            ls[k] = ar == null ? null : ar.lists[k];
+            ls[k + 1] = ar == null ? null : ar.lists[k];
             float m = 150f;
-            for (int q = 0; ls[k] != null && q < Math.min(SHOWN, ls[k].length); q++)
-                m = Math.max(m, Math.max(mw(ls[k][q].title, 11f, 0), mw(ls[k][q].place, 9.5f, 0)) + 20f);
-            want[k] = clamp(m, 150f, 236f);
+            for (int q = 0; ls[k + 1] != null && q < Math.min(SHOWN, ls[k + 1].length); q++)
+                m = Math.max(m, Math.max(mw(ls[k + 1][q].title, 11f, 0), mw(ls[k + 1][q].place, 9.5f, 0)) + 20f);
+            want[k + 1] = clamp(m, 150f, 236f);
         }
-        ls[3] = ar == null ? null : ar.lists[Arts.FILM];
+        ls[0] = ar == null ? null : ar.lists[Arts.NEWS];
+        want[0] = 236f;
+        ls[4] = ar == null ? null : ar.lists[Arts.FILM];
         float fn = 0f, fa = 0f;
-        for (int q = 0; ls[3] != null && q < Math.min(9, ls[3].length); q++) {
-            fn = Math.max(fn, mw(ls[3][q].title, 9.5f, 0));
-            fa = Math.max(fa, mw(Arts.money(ls[3][q].gross), 9.5f, 1));
+        for (int q = 0; ls[4] != null && q < Math.min(9, ls[4].length); q++) {
+            fn = Math.max(fn, mw(ls[4][q].title, 9.5f, 0));
+            fa = Math.max(fa, mw(Arts.money(ls[4][q].gross), 9.5f, 1));
         }
-        want[3] = ls[3] == null ? 150f : clamp(20f + 12f + fn + 10f + fa, 170f, 230f);
+        want[4] = ls[4] == null ? 150f : clamp(20f + 12f + fn + 10f + fa, 170f, 230f);
         Bitmap b = begin(want, n);
         String home = Weather.NAMES[Weather.index(city)];
+        // 藝文新聞：一次一則，標題兩行
+        t(Arts.CATS[Arts.NEWS], cx[0] + 10f, 5f, 11f, 1, SOFT, Paint.Align.LEFT, 0f);
+        Arts.Item[] nw = ls[0];
+        if (nw == null || nw.length == 0) {
+            t("—", cx[0] + 10f, 19f, 20f, 2, WHITE, Paint.Align.LEFT, 0f);
+            line(nw != null ? "近期沒有資料" : wait(ar != null && ar.tried[Arts.NEWS]), 0, FAINT, 0f);
+        } else {
+            int cnt = Math.min(SHOWN, nw.length), q = (int) (tick % cnt);
+            Arts.Item it = nw[q];
+            t((q + 1) + "/" + cnt, cx[0] + cw[0] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, 0f);
+            float tw = cw[0] - 20f;
+            int cut = it.title.length();
+            while (cut > 1 && mw(it.title.substring(0, cut), 11f, 0) > tw) cut--;
+            t(it.title.substring(0, cut), cx[0] + 10f, 20f, 11f, 0, WHITE, Paint.Align.LEFT, tw);
+            if (cut < it.title.length()) t(it.title.substring(cut), cx[0] + 10f, 34f, 11f, 0, WHITE, Paint.Align.LEFT, tw);
+            line(it.place + "・" + Arts.when(it), 0, FAINT, 0f);
+        }
         for (int k = 0; k < 3; k++) {
-            Arts.Item[] a = ls[k];
-            t(Arts.CATS[k], cx[k] + 10f, 5f, 11f, 1, SOFT, Paint.Align.LEFT, 0f);
+            final int col = k + 1;
+            Arts.Item[] a = ls[col];
+            t(Arts.CATS[k], cx[col] + 10f, 5f, 11f, 1, SOFT, Paint.Align.LEFT, 0f);
             if (a == null || a.length == 0) {
-                t("—", cx[k] + 10f, 19f, 20f, 2, WHITE, Paint.Align.LEFT, 0f);
-                line(a != null ? "近期沒有資料" : wait(ar != null && ar.tried[k]), k, FAINT, 0f);
+                t("—", cx[col] + 10f, 19f, 20f, 2, WHITE, Paint.Align.LEFT, 0f);
+                line(a != null ? "近期沒有資料" : wait(ar != null && ar.tried[k]), col, FAINT, 0f);
                 continue;
             }
             int cnt = Math.min(SHOWN, a.length), q = (int) (tick % cnt);
             Arts.Item it = a[q];
             boolean near = it.km >= 0f ? it.km < 40f : it.city.equals(home);
-            t((q + 1) + "/" + cnt + (near ? "・" + home + "附近" : it.city.isEmpty() ? "" : "・" + it.city), cx[k] + cw[k] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, cw[k] - 30f - mw(Arts.CATS[k], 11f, 1));
-            t(it.title, cx[k] + 10f, 20f, 11f, 0, WHITE, Paint.Align.LEFT, cw[k] - 20f);
+            t((q + 1) + "/" + cnt + (near ? "・" + home + "附近" : it.city.isEmpty() ? "" : "・" + it.city), cx[col] + cw[col] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, cw[col] - 30f - mw(Arts.CATS[k], 11f, 1));
+            t(it.title, cx[col] + 10f, 20f, 11f, 0, WHITE, Paint.Align.LEFT, cw[col] - 20f);
             String wh = Arts.when(it);
-            float ww = t(wh, cx[k] + cw[k] - 10f, 35f, 9.5f, 1, wh.startsWith("今天") || wh.startsWith("明天") ? GOLD : SOFT, Paint.Align.RIGHT, 0f);
-            t(it.place, cx[k] + 10f, 35f, 9.5f, 0, FAINT, Paint.Align.LEFT, cw[k] - 26f - ww);
-            line((it.cat == Arts.SHOW ? it.kind + (it.price.isEmpty() ? "" : "・") : "") + it.price, k, FAINT, 0f);
+            float ww = t(wh, cx[col] + cw[col] - 10f, 35f, 9.5f, 1, wh.startsWith("今天") || wh.startsWith("明天") ? GOLD : SOFT, Paint.Align.RIGHT, 0f);
+            t(it.place, cx[col] + 10f, 35f, 9.5f, 0, FAINT, Paint.Align.LEFT, cw[col] - 26f - ww);
+            line((it.cat == Arts.SHOW ? it.kind + (it.price.isEmpty() ? "" : "・") : "") + it.price, col, FAINT, 0f);
         }
         // 院線票房：近兩個月上映的片，照累計票房排，一頁三部
-        t(Arts.CATS[3], cx[3] + 10f, 5f, 11f, 1, SOFT, Paint.Align.LEFT, 0f);
-        Arts.Item[] f = ls[3];
+        t(Arts.CATS[3], cx[4] + 10f, 5f, 11f, 1, SOFT, Paint.Align.LEFT, 0f);
+        Arts.Item[] f = ls[4];
         if (f == null || f.length == 0) {
-            t("—", cx[3] + 10f, 19f, 20f, 2, WHITE, Paint.Align.LEFT, 0f);
-            line(wait(ar != null && ar.tried[Arts.FILM]), 3, FAINT, 0f);
+            t("—", cx[4] + 10f, 19f, 20f, 2, WHITE, Paint.Align.LEFT, 0f);
+            line(wait(ar != null && ar.tried[Arts.FILM]), 4, FAINT, 0f);
         } else {
             int cnt = Math.min(9, f.length), pages = (cnt + 2) / 3, pg = (int) (tick % pages);
-            t("近兩個月上映・累計" + (pages > 1 ? "・" + (pg + 1) + "/" + pages : ""), cx[3] + cw[3] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, cw[3] - 30f - mw(Arts.CATS[3], 11f, 1));
+            t("累計" + (pages > 1 ? "・" + (pg + 1) + "/" + pages : ""), cx[4] + cw[4] - 10f, 6.5f, 9f, 0, FAINT, Paint.Align.RIGHT, cw[4] - 30f - mw(Arts.CATS[3], 11f, 1));
             for (int k = 0; k < 3 && pg * 3 + k < cnt; k++) {
                 Arts.Item it = f[pg * 3 + k];
                 float y = 20.5f + k * 12.5f;
-                float aw = t(Arts.money(it.gross), cx[3] + cw[3] - 10f, y, 9.5f, 1, SOFT, Paint.Align.RIGHT, 0f);
-                t(String.valueOf(pg * 3 + k + 1), cx[3] + 10f, y, 9.5f, 1, pg * 3 + k < 3 ? GOLD : FAINT, Paint.Align.LEFT, 0f);
-                t(it.title, cx[3] + 22f, y, 9.5f, 0, WHITE, Paint.Align.LEFT, cw[3] - 38f - aw);
+                float aw = t(Arts.money(it.gross), cx[4] + cw[4] - 10f, y, 9.5f, 1, SOFT, Paint.Align.RIGHT, 0f);
+                t(String.valueOf(pg * 3 + k + 1), cx[4] + 10f, y, 9.5f, 1, pg * 3 + k < 3 ? GOLD : FAINT, Paint.Align.LEFT, 0f);
+                t(it.title, cx[4] + 22f, y, 9.5f, 0, WHITE, Paint.Align.LEFT, cw[4] - 38f - aw);
             }
         }
         commit(b);

@@ -1201,7 +1201,7 @@ final class Screens {
      * 清單照離設定的縣市遠近排。內容照來源原樣顯示。
      */
     static final class ArtsScreen extends Full {
-        int cat, item;
+        int cat = Arts.NEWS, item;
         private int top;
         private final int[] cnt = new int[5], pos = new int[5];
         private static final float AX = 200f;
@@ -1282,10 +1282,10 @@ final class Screens {
         @Override
         boolean move(int dx, int dy) {
             if (dx != 0) {
-                int nc = cat + dx;
-                if (nc < 0 || nc >= 5) return false;
+                int np = Arts.posOf(cat) + dx;
+                if (np < 0 || np >= 5) return false;
                 pos[cat] = item;
-                cat = nc;
+                cat = Arts.ORDER[np];
                 item = pos[cat];
                 top = 0;
                 follow();
@@ -1386,13 +1386,13 @@ final class Screens {
             int na = a == null ? 0 : a.length, cur = Math.min(sn.item, Math.max(0, na - 1));
             if (layer == 0) {
                 float w = ct(c, l, Arts.CATS[sn.cat], AX, 34f, 24f, 1, WHITE, Paint.Align.LEFT, 0f);
-                ct(c, l, Arts.FROM[sn.cat] + (sn.cat == Arts.FILM ? "・近兩個月上映的片，照累計票房排" : sn.cat == Arts.NEWS ? "・新的排前面" : "・離" + sn.home + "近的排前面") + (na > 0 ? "　" + (cur + 1) + "／" + na : ""), AX, 68f, 12.5f, 0, FAINT,
+                ct(c, l, Arts.FROM[sn.cat] + (sn.cat == Arts.FILM ? "・近兩個月上映的片，照累計票房排" : sn.cat == Arts.NEWS ? "・新的排前面" : sn.cat == Arts.EXPO ? "・全臺，正在展的由近到遠（從" + sn.home + "算）" : "・全臺，離" + sn.home + "近的排前面") + (na > 0 ? "　" + (cur + 1) + "／" + na : ""), AX, 68f, 12.5f, 0, FAINT,
                         Paint.Align.LEFT, 0f);
                 box(c, l, AX, 92f, w, 2.5f, 1.25f, GOLD, false);
                 float x = AX + w + 34f;
-                for (int i = sn.cat + 1, d = 1; i < 5; i++, d++) x += ct(c, l, Arts.CATS[i], x, 41f, 16f, 0, NewsScreen.fade(WHITE, Math.max(0.22f, 0.62f - 0.12f * (d - 1))), Paint.Align.LEFT, 0f) + 26f;
+                for (int i = Arts.posOf(sn.cat) + 1, d = 1; i < 5; i++, d++) x += ct(c, l, Arts.CATS[Arts.ORDER[i]], x, 41f, 16f, 0, NewsScreen.fade(WHITE, Math.max(0.22f, 0.62f - 0.12f * (d - 1))), Paint.Align.LEFT, 0f) + 26f;
                 x = AX - 34f;
-                for (int i = sn.cat - 1, d = 1; i >= 0; i--, d++) x -= ct(c, l, Arts.CATS[i], x, 41f, 16f, 0, NewsScreen.fade(WHITE, Math.max(0.22f, 0.62f - 0.2f * (d - 1))), Paint.Align.RIGHT, 0f) + 26f;
+                for (int i = Arts.posOf(sn.cat) - 1, d = 1; i >= 0; i--, d++) x -= ct(c, l, Arts.CATS[Arts.ORDER[i]], x, 41f, 16f, 0, NewsScreen.fade(WHITE, Math.max(0.22f, 0.62f - 0.2f * (d - 1))), Paint.Align.RIGHT, 0f) + 26f;
                 if (na == 0) {
                     ct(c, l, !sn.online ? "目前離線，無法取得資料" : a != null ? "近期沒有資料" : sn.tried[sn.cat] ? "暫時抓不到，稍後會再試" : "資料讀取中…", LX, LY + 16f, 18f, 0, FAINT, Paint.Align.LEFT, 0f);
                     return;
