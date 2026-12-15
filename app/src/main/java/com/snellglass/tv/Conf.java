@@ -191,7 +191,8 @@ final class Conf {
     static final int[] THEMES_HINT = {1, 2, 3, 5, 6};
     /** 全部類型的順序（關掉的也留在原位）；barOff 的第 m 個位元＝類型 m 關掉了。 */
     int[] barOrder = THEMES.clone();
-    int barOff;
+    /** 預設不顯示技術宅（類型 1）：那是給想看系統數字的人開的。 */
+    int barOff = 1 << 1;
     /** 有開的類型，照順序。 */
     int[] carList = THEMES.clone();
 
@@ -232,16 +233,16 @@ final class Conf {
         for (int m : barOrder) sb.append(sb.length() > 0 ? "," : "").append(m);
         return sb.toString();
     }
-    int carousel = 5;
-    /** 訂閱哪幾家新聞（News.SRC 的第 i 個位元）。存檔記的是「跟預設不一樣的那幾家的名字」，來源增減或換順序都不會錯位。 */
-    long newsMask = News.DEFAULT;
+    int carousel = 3;
+    /** 訂閱哪幾家新聞（News.on／with）。存檔記的是「跟預設不一樣的那幾家的名字」，來源增減或換順序都不會錯位。 */
+    long[] newsMask = News.DEFAULT;
     boolean newsPic = true, newsMeta = true, newsS2t = true;       // 新聞頁：顯示配圖、顯示時間與作者、簡體轉繁體
 
     /** which＝true：預設關但使用者打開的；false：預設開但使用者關掉的。 */
     private String newsNames(boolean on) {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < News.SRC.length; i++) {
-            boolean def = (News.DEFAULT >> i & 1) != 0, now = (newsMask >> i & 1) != 0;
+            boolean def = News.on(News.DEFAULT, i), now = News.on(newsMask, i);
             if (def != now && now == on) sb.append(sb.length() > 0 ? "|" : "").append(News.SRC[i].name);
         }
         return sb.toString();
@@ -314,14 +315,15 @@ final class Conf {
         barAuto = sp.getBoolean("barAuto", barAuto);
         String cl = sp.getString("barOrder", null);
         if (cl != null) barOrder = parseList(cl);
-        barOff = sp.getInt("barOff", 0);
+        barOff = sp.getInt("barOff", barOff);
         barSync();
         mode = barNext(sp.getInt("barCur", 3), 0);
         newsMask = News.DEFAULT;
-        String off = "|" + sp.getString("newsOff", "") + "|", on = "|" + sp.getString("newsOn", "") + "|";
+        // 2.2.8 來源整個重排、預設改成中文全部訂閱：舊的 newsOff／newsOn 不沿用，大家從新的預設開始
+        String off = "|" + sp.getString("newsOff2", "") + "|", on = "|" + sp.getString("newsOn2", "") + "|";
         for (int i = 0; i < News.SRC.length; i++) {
-            if (off.contains("|" + News.SRC[i].name + "|")) newsMask &= ~(1L << i);
-            if (on.contains("|" + News.SRC[i].name + "|")) newsMask |= 1L << i;
+            if (off.contains("|" + News.SRC[i].name + "|")) newsMask = News.with(newsMask, i, false);
+            if (on.contains("|" + News.SRC[i].name + "|")) newsMask = News.with(newsMask, i, true);
         }
         newsPic = sp.getBoolean("newsPic", newsPic);
         newsMeta = sp.getBoolean("newsMeta", newsMeta);
@@ -380,7 +382,7 @@ final class Conf {
         e.putBoolean("minClean", minClean).putInt("grain", grain).putInt("bgBlur", bgBlur).putInt("frameF", frameF);
         e.putBoolean("clockOn", clockOn).putInt("clockCorner", clockCorner).putInt("clockSize", clockSize)
                 .putInt("clockX", clockX).putInt("clockY", clockY).putInt("clockBg", clockBg);
-        e.putInt("idle", idle).putInt("dim", dim).putBoolean("drift", drift).putInt("barCur", mode).putBoolean("barOn", bar).putBoolean("barAuto", barAuto).putInt("barOff", barOff).putInt("carousel", carousel).putString("barOrder", listText()).putString("newsOff", newsNames(false)).putString("newsOn", newsNames(true)).putBoolean("newsPic", newsPic).putBoolean("newsMeta", newsMeta).putBoolean("newsS2t", newsS2t).putBoolean("newsBar", newsBar).putInt("newsSec", newsSec).putBoolean("newsDyn", newsDyn).putInt("newsMin", newsMin).putInt("newsMax", newsMax).putInt("quake", quake).putBoolean("geek", mode == 1).putInt("frameT", frameT).putInt("frameR", frameR)
+        e.putInt("idle", idle).putInt("dim", dim).putBoolean("drift", drift).putInt("barCur", mode).putBoolean("barOn", bar).putBoolean("barAuto", barAuto).putInt("barOff", barOff).putInt("carousel", carousel).putString("barOrder", listText()).putString("newsOff2", newsNames(false)).putString("newsOn2", newsNames(true)).putBoolean("newsPic", newsPic).putBoolean("newsMeta", newsMeta).putBoolean("newsS2t", newsS2t).putBoolean("newsBar", newsBar).putInt("newsSec", newsSec).putBoolean("newsDyn", newsDyn).putInt("newsMin", newsMin).putInt("newsMax", newsMax).putInt("quake", quake).putBoolean("geek", mode == 1).putInt("frameT", frameT).putInt("frameR", frameR)
                 .putInt("timeFixed", timeFixed).putInt("timeSim", timeSim).putString("lastDock", lastDock).putBoolean("bgRandom", bgRandom);
         StringBuilder pb = new StringBuilder();
         for (int i : pool) pb.append(pb.length() > 0 ? "," : "").append(i);

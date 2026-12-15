@@ -9,7 +9,7 @@ import java.net.HttpURLConnection;
 import java.util.ArrayList;
 
 /**
- * 各國公共媒體的中文新聞標題，加上「知識與自然」一類（科學、生態、公衛、歷史上的今天）：使用者訂閱哪幾家，電視就直接去抓那幾家公開的 RSS
+ * 各國公共媒體與獨立媒體的新聞標題，加上事實查核、「知識與自然」（科學、生態、公衛、歷史上的今天）和新住民母語的來源：使用者訂閱哪幾家，電視就直接去抓那幾家公開的 RSS
  * （啟動器只是閱讀器，不經手、不轉發），只取標題、RSS 附的摘要和原文連結，照原樣顯示並標明來源，不另外抓網頁、不改寫。簡體的來源用 [Zh] 轉成繁體字形。
  * 有人在看才抓，一般每家 20 分鐘一次（更新慢或限制多的來源隔久一點）；抓不到就留著舊的。
  */
@@ -18,8 +18,11 @@ final class News {
         /** 名稱、國家、性質（公共媒體／政府出資的說明）、RSS 位址；simp＝原文是簡體。 */
         final String name, country, kind, url, lang;
         final boolean simp;
-        /** 0＝新聞、1＝知識與自然（設定裡分開列）。 */
-        int cat;
+        /** 設定裡分開列的組：見 GROUPS。沒指定的話中文的是 0（新聞）、其他語言是 4（外語新聞）。 */
+        int group = -1;
+        /** 只留這幾個分類的（8視界：只要新聞，不要娛樂）；有這幾個分類的不要；標題符合這個樣式的不要。比對的是 RSS 每一則的 <category>。 */
+        String[] only, skip;
+        String drop;
         /** 預設不訂閱（更新太慢的）。 */
         boolean off;
         /** 幾分鐘抓一次；最多列幾則（0＝不限）；超過幾天的不列（0＝不限）；來源沒有照新到舊排，要自己排。 */
@@ -30,7 +33,26 @@ final class News {
         int timeout = 20000;
 
         Src know() {
-            cat = 1;
+            return in(2);
+        }
+
+        Src in(int g) {
+            group = g;
+            return this;
+        }
+
+        Src only(String... cats) {
+            only = cats;
+            return this;
+        }
+
+        Src skip(String... cats) {
+            skip = cats;
+            return this;
+        }
+
+        Src drop(String regex) {
+            drop = regex;
             return this;
         }
 
@@ -86,94 +108,178 @@ final class News {
             this.lang = lang;
             this.simp = simp;
         }
+
+        int group() {
+            return group >= 0 ? group : lang == ZH ? 0 : 4;
+        }
     }
+
+    /** 設定 → 新聞 裡的分組：名稱、說明。來源在 SRC 裡照這個順序排。 */
+    static final String[][] GROUPS = {
+            {"中文新聞", "台灣、港澳、東亞、東南亞和各國媒體的中文版；預設全部訂閱"},
+            {"事實查核", "查的是網路上流傳的訊息；預設訂閱"},
+            {"知識與自然", "科學、生態、公衛、歷史上的今天；預設訂閱"},
+            {"新住民母語", "越南、印尼、菲律賓、泰國、緬甸、柬埔寨、寮國、馬來西亞、印度；預設不訂閱"},
+            {"外語新聞", "各國公共媒體的英文、日文、韓文、德文、法文版；預設不訂閱"},
+            {"外語事實查核", "日本、英國、美國的查核單位；預設不訂閱"},
+            {"外語科學與自然", "太空、地球科學、環境；預設不訂閱"}};
 
     static final String ZH = "中文";
     private static final String BROWSER = "Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
 
+    private static final String READER = "LiuliLauncher/2 (Android TV feed reader)";
+
     static final Src[] SRC = {
-            // 排序：從台灣往外，東亞 → 大洋洲 → 歐洲（由東往西）→ 美洲；同一國先中文、再英文、再當地語言。
-            // 中文的預設訂閱，其他語言預設不訂閱（設定 → 新聞 → 訂閱來源 可以一家一家開關）。
+            // 排序：先照組（GROUPS），組裡從台灣往外：港澳 → 東亞 → 東南亞 → 大洋洲 → 歐洲 → 美洲；同一地先公共媒體、通訊社，再非營利，再民營。
+            // 標記寫的是「性質・出資（・主題）」，不寫更新頻率。中文的預設訂閱，其他語言預設不訂閱。
+            // ---- 0 中文新聞
             new Src("公視新聞", "台灣", "公共媒體", "https://news.pts.org.tw/xml/newsfeed.xml", false),
             new Src("中央社", "台灣", "國家通訊社・政府出資", "https://feeds.feedburner.com/rsscna/intworld", false),
-            new Src("報導者", "台灣", "民間非營利・捐款支持", "https://www.twreporter.org/a/rss2.xml", false),
-            // 事實查核：查的是網路上流傳的訊息，不是替上面各家的新聞打分數；判定是查核單位自己寫的
-            new Src("事實查核中心", "台灣", "事實查核・非營利基金會", "https://tfc-taiwan.org.tw/fact-check-reports/feed/", false),
-            new Src("MyGoPen", "台灣", "事實查核・民間", "https://www.mygopen.com/feeds/posts/default?alt=rss&max-results=8", false),
-            new Src("疾管署", "台灣", "政府公告・衛福部疾病管制署新聞稿", "https://www.cdc.gov.tw/RSS/RssXml/Hh094B49-DRwe2RR4eFfrQ?type=1", false),
-            new Src("Focus Taiwan", "台灣", "中央社英文版・政府出資", "https://feeds.feedburner.com/rsscna/engnews", "English"),
+            new Src("報導者", "台灣", "非營利・捐款", "https://www.twreporter.org/a/rss2.xml", false),
+            new Src("焦點事件", "台灣", "獨立媒體・小額捐款・勞工與社運", "https://eventsinfocus.org/feed", false),
+            new Src("疾管署", "台灣", "政府機關・公共衛生", "https://www.cdc.gov.tw/RSS/RssXml/Hh094B49-DRwe2RR4eFfrQ?type=1", false),
+            new Src("明報", "香港", "商業報紙", "https://news.mingpao.com/rss/pns/s00001.xml", false),
+            new Src("獨立媒體", "香港", "公民媒體・捐款", "https://www.inmediahk.net/rss.xml", false),
+            // 集誌社擋瀏覽器樣子的 User-Agent（回 520），照實寫是閱讀器就可以；Podcast 是每週回顧的節目，不列
+            new Src("集誌社", "香港", "獨立媒體・讀者訂閱", "https://thecollectivehk.com/feed/", false).ua(READER).skip("Podcast"),
+            // 綠豆的 RSS 裡節目（標題是 EP 開頭）和漫畫比報導多，這兩種不列
+            new Src("綠豆", "海外港人", "獨立媒體・讀者贊助", "https://greenbean.media/feed/", false).every(60).skip("漫畫", "Columns").drop("(?i)^EP ?[0-9]+.*"),
+            // 端傳媒：RSS 沒有標哪幾篇要付費，只能照分類拿掉不是報導的（播客、每週摘要、活動、導讀、轉載別家的）
+            new Src("端傳媒", "新加坡", "民營・會員訂閱", "https://theinitium.com/feed/", false).every(60).skip("播客", "端周報", "活動", "編輯導讀", "精選", "碎片交換所"),
+            // 只給「Mozilla/5.0」會回 403
+            new Src("中國數字時代", "美國", "非營利・捐款・中國網路審查紀錄", "https://chinadigitaltimes.net/chinese/feed/", true).ua(READER),
             // NHK World 沒有 RSS：這是它繁體中文新聞頁自己載入的資料檔（JSON），格式或位址可能說改就改
             new Src("NHK World", "日本", "公共媒體", "https://www3.nhk.or.jp/nhkworld/data/zt/news/all.json", false),
             new Src("共同社", "日本", "非營利通訊社・報社合組", "https://tchina.kyodonews.net/rss/news.xml", false),
-            new Src("日本ファクトチェックセンター", "日本", "事實查核・非營利", "https://www.factcheckcenter.jp/feed", "日本語"),
             new Src("KBS World", "韓國", "公共媒體", "https://world.kbs.co.kr/rss/rss_news.htm?lang=c", true),
-            new Src("韓聯社", "韓國", "國家基幹通訊社・政府出資", "https://cn.yna.co.kr/RSS/news.xml", true),
-            new Src("KBS World English", "韓國", "公共媒體", "https://world.kbs.co.kr/rss/rss_news.htm?lang=e", "English"),
-            new Src("Yonhap", "韓國", "國家基幹通訊社・政府出資", "https://en.yna.co.kr/RSS/news.xml", "English"),
-            new Src("연합뉴스", "韓國", "國家基幹通訊社・政府出資", "https://www.yna.co.kr/rss/news.xml", "한국어"),
+            new Src("韓聯社", "韓國", "國家通訊社・政府出資", "https://cn.yna.co.kr/RSS/news.xml", true),
+            // 8視界混了娛樂和體育：只留這四個分類（RSS 裡的分類是簡體）
+            new Src("8視界", "新加坡", "國有媒體集團（新傳媒）", "https://www.8world.com/api/v1/rss-outbound-feed?_format=xml", true).only("新加坡", "国际", "中港台", "财经"),
+            new Src("當今大馬", "馬來西亞", "民營獨立媒體・讀者訂閱", "https://www.malaysiakini.com/rss/zh/news.rss", true),
+            new Src("越通社", "越南", "國家通訊社", "https://zh.vietnamplus.vn/rss/home.rss", true),
             new Src("ABC 中文", "澳洲", "公共媒體", "https://www.abc.net.au/news/feed/8537074/rss.xml", true),
-            new Src("ABC News", "澳洲", "公共媒體", "https://www.abc.net.au/news/feed/51120/rss.xml", "English"),
-            new Src("德國之聲 DW", "德國", "公共媒體・聯邦預算", "https://rss.dw.com/rdf/rss-chi-all", true),
-            new Src("DW English", "德國", "公共媒體・聯邦預算", "https://rss.dw.com/rdf/rss-en-all", "English"),
-            new Src("DW Deutsch", "德國", "公共媒體・聯邦預算", "https://rss.dw.com/rdf/rss-de-all", "Deutsch"),
-            new Src("tagesschau", "德國", "公共媒體 ARD", "https://www.tagesschau.de/index~rss2.xml", "Deutsch"),
-            new Src("法廣 RFI", "法國", "公共媒體・國家出資", "https://www.rfi.fr/tw/rss", false),
-            new Src("RFI English", "法國", "公共媒體・國家出資", "https://www.rfi.fr/en/rss", "English"),
-            new Src("France 24 English", "法國", "公共媒體・國家出資", "https://www.france24.com/en/rss", "English"),
-            new Src("RFI Français", "法國", "公共媒體・國家出資", "https://www.rfi.fr/fr/rss", "Français"),
-            new Src("France 24 Français", "法國", "公共媒體・國家出資", "https://www.france24.com/fr/rss", "Français"),
+            new Src("德國之聲 DW", "德國", "公共媒體・政府預算", "https://rss.dw.com/rdf/rss-chi-all", true),
+            new Src("法廣 RFI", "法國", "公共媒體・政府預算", "https://www.rfi.fr/tw/rss", false),
             new Src("BBC 中文", "英國", "公共媒體", "https://feeds.bbci.co.uk/zhongwen/trad/rss.xml", false),
-            new Src("BBC News", "英國", "公共媒體", "https://feeds.bbci.co.uk/news/rss.xml", "English"),
-            new Src("Full Fact", "英國", "事實查核・慈善機構", "https://fullfact.org/feed/", "English"),
             // 紐時中文網的 RSS 不是照時間排的
             new Src("紐約時報中文網", "美國", "民營報紙・訂閱制", "https://cn.nytimes.com/rss/zh-hant/", false).sorted(),
-            new Src("美國之音 VOA", "美國", "政府出資", "https://www.voachinese.com/api/", true),
+            new Src("美國之音 VOA", "美國", "政府媒體・國會撥款", "https://www.voachinese.com/api/", true),
             new Src("自由亞洲 RFA", "美國", "非營利・國會撥款", "https://www.rfa.org/mandarin/rss2.xml", true),
-            new Src("VOA English", "美國", "政府出資", "https://www.voanews.com/api/", "English"),
+            // ---- 1 事實查核：查的是網路上流傳的訊息，不是替上面各家的新聞打分數；判定是查核單位自己寫的
+            new Src("事實查核中心", "台灣", "事實查核・非營利", "https://tfc-taiwan.org.tw/fact-check-reports/feed/", false).in(1),
+            new Src("MyGoPen", "台灣", "事實查核・民營公司", "https://www.mygopen.com/feeds/posts/default?alt=rss&max-results=8", false).in(1),
+            // ---- 2 知識與自然：不是每天的新聞，是科學、生態、公衛的報導
+            new Src("我們的島", "台灣", "公共媒體・環境", "https://ourisland.pts.org.tw/rss.xml", false).know().every(180).slow(),
+            new Src("科技新報", "台灣", "民營・廣告・自然科學", "https://technews.tw/category/natural-science/feed/", false).know(),
+            new Src("CASE 報科學", "台灣", "大學（臺大）・科學", "https://case.ntu.edu.tw/blog/?feed=rss2", false).know().every(120).slow(),
+            new Src("研之有物", "台灣", "中央研究院・科學", "https://research.sinica.edu.tw/feed/", false).know().every(720),
+            new Src("窩窩", "台灣", "民營獨立媒體・訂閱與募資・動物與保育", "https://wuo-wuo.com/?format=feed&type=rss", false).know().every(120),
+            // 林業保育署一次給八千多則（三十幾 MB）：get() 只讀前面一段就斷線，所以隔久一點再抓
+            new Src("林業保育署", "台灣", "政府機關・林業與保育", "https://www.forest.gov.tw/data/rss//0004546", false).know().every(180),
+            new Src("臺北天文館", "台灣", "政府機關・天文", "https://www.tam.gov.taipei/OpenData.aspx?SN=BEF223EDDC0FDFF2", false).know().every(360).age(120),
+            new Src("聯合國新聞・衛生", "聯合國", "國際組織・衛生", "https://news.un.org/feed/subscribe/zh/news/topic/health/feed/rss.xml", true).know().every(120),
+            new Src("聯合國新聞・氣候", "聯合國", "國際組織・氣候", "https://news.un.org/feed/subscribe/zh/news/topic/climate-change/feed/rss.xml", true).know().every(120),
+            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，最多留三十天（來源給幾天就幾天）
+            new Src("歷史上的今天", "維基百科", "志工編寫的百科", "https://zh.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom", true)
+                    .know().every(720).cap(30).sorted().ua(READER),
+            // ---- 3 新住民母語：照在臺人數排（越南、印尼、菲律賓、泰國），再來其他新南向國家。報的是母國和國際新聞。
+            // 「國家」那一欄寫的是這個語言的國家；媒體本身在哪一國寫在性質後面的括號裡。越南境內的媒體都受黨和政府管理，照實標明。
+            new Src("BBC Tiếng Việt", "越南", "公共媒體（英國）", "https://feeds.bbci.co.uk/vietnamese/rss.xml", "Tiếng Việt").in(3),
+            new Src("RFI Tiếng Việt", "越南", "公共媒體・政府預算（法國）", "https://www.rfi.fr/vi/rss", "Tiếng Việt").in(3).drop("(?i)^NGHE ĐÀI$"),
+            new Src("KBS World Tiếng Việt", "越南", "公共媒體（韓國）", "https://world.kbs.co.kr/rss/rss_news.htm?lang=v", "Tiếng Việt").in(3),
+            new Src("RFA Tiếng Việt", "越南", "非營利・國會撥款（美國）", "https://www.rfa.org/vietnamese/rss2.xml", "Tiếng Việt").in(3),
+            new Src("VnExpress", "越南", "越南境內媒體・受政府管理", "https://vnexpress.net/rss/tin-moi-nhat.rss", "Tiếng Việt").in(3),
+            new Src("Tuổi Trẻ", "越南", "越南境內媒體・受政府管理", "https://tuoitre.vn/rss/tin-moi-nhat.rss", "Tiếng Việt").in(3),
+            new Src("BBC Indonesia", "印尼", "公共媒體（英國）", "https://feeds.bbci.co.uk/indonesia/rss.xml", "Bahasa Indonesia").in(3),
+            new Src("KBS World Indonesia", "印尼", "公共媒體（韓國）", "https://world.kbs.co.kr/rss/rss_news.htm?lang=i", "Bahasa Indonesia").in(3),
+            new Src("Tempo", "印尼", "上市民營媒體（印尼）", "https://rss.tempo.co/nasional", "Bahasa Indonesia").in(3),
+            new Src("CNN Indonesia", "印尼", "商業媒體（印尼）", "https://www.cnnindonesia.com/nasional/rss", "Bahasa Indonesia").in(3),
+            new Src("Rappler", "菲律賓", "民營獨立媒體（菲律賓）", "https://www.rappler.com/feed/", "English").in(3),
+            new Src("GMA News", "菲律賓", "商業電視台（菲律賓）", "https://data.gmanetwork.com/gno/rss/news/feed.xml", "English").in(3),
+            new Src("Philstar", "菲律賓", "商業報紙（菲律賓）", "https://www.philstar.com/rss/headlines", "English").in(3),
+            new Src("BBC Thai", "泰國", "公共媒體（英國）", "https://feeds.bbci.co.uk/thai/rss.xml", "ไทย").in(3),
+            new Src("Prachatai", "泰國", "非營利・捐款（泰國）", "https://prachatai.com/rss.xml", "ไทย").in(3).every(60),
+            new Src("Bangkok Post", "泰國", "商業報紙（泰國）", "https://www.bangkokpost.com/rss/data/topstories.xml", "English").in(3),
+            new Src("RFA Burmese", "緬甸", "非營利・國會撥款（美國）", "https://www.rfa.org/burmese/rss2.xml", "မြန်မာ").in(3),
+            new Src("Irrawaddy", "緬甸", "流亡獨立媒體・捐助", "https://burma.irrawaddy.com/feed", "မြန်မာ").in(3),
+            new Src("DVB", "緬甸", "流亡非營利媒體（設在泰國）", "https://burmese.dvb.no/feed", "မြန်မာ").in(3),
+            new Src("RFI Khmer", "柬埔寨", "公共媒體・政府預算（法國）", "https://www.rfi.fr/km/rss", "ខ្មែរ").in(3),
+            new Src("RFA Lao", "寮國", "非營利・國會撥款（美國）", "https://www.rfa.org/lao/rss2.xml", "ລາວ").in(3).every(120),
+            new Src("Malaysiakini", "馬來西亞", "民營獨立媒體・讀者訂閱", "https://www.malaysiakini.com/rss/my/news.rss", "Bahasa Melayu").in(3),
+            new Src("BBC Hindi", "印度", "公共媒體（英國）", "https://feeds.bbci.co.uk/hindi/rss.xml", "हिन्दी").in(3),
+            new Src("The Hindu", "印度", "民營報紙（印度）", "https://www.thehindu.com/news/national/feeder/default.rss", "English").in(3),
+            // ---- 4 外語新聞
+            new Src("Focus Taiwan", "台灣", "國家通訊社・政府出資", "https://feeds.feedburner.com/rsscna/engnews", "English"),
+            new Src("HKFP", "香港", "非營利・捐款", "https://hongkongfp.com/feed/", "English"),
+            new Src("KBS World English", "韓國", "公共媒體", "https://world.kbs.co.kr/rss/rss_news.htm?lang=e", "English"),
+            new Src("Yonhap", "韓國", "國家通訊社・政府出資", "https://en.yna.co.kr/RSS/news.xml", "English"),
+            new Src("연합뉴스", "韓國", "國家通訊社・政府出資", "https://www.yna.co.kr/rss/news.xml", "한국어"),
+            new Src("ABC News", "澳洲", "公共媒體", "https://www.abc.net.au/news/feed/51120/rss.xml", "English"),
+            new Src("DW English", "德國", "公共媒體・政府預算", "https://rss.dw.com/rdf/rss-en-all", "English"),
+            new Src("DW Deutsch", "德國", "公共媒體・政府預算", "https://rss.dw.com/rdf/rss-de-all", "Deutsch"),
+            new Src("tagesschau", "德國", "公共媒體", "https://www.tagesschau.de/index~rss2.xml", "Deutsch"),
+            new Src("RFI English", "法國", "公共媒體・政府預算", "https://www.rfi.fr/en/rss", "English"),
+            new Src("France 24 English", "法國", "公共媒體・政府預算", "https://www.france24.com/en/rss", "English"),
+            new Src("RFI Français", "法國", "公共媒體・政府預算", "https://www.rfi.fr/fr/rss", "Français"),
+            new Src("France 24 Français", "法國", "公共媒體・政府預算", "https://www.france24.com/fr/rss", "Français"),
+            new Src("BBC News", "英國", "公共媒體", "https://feeds.bbci.co.uk/news/rss.xml", "English"),
+            new Src("VOA English", "美國", "政府媒體・國會撥款", "https://www.voanews.com/api/", "English"),
             new Src("RFA English", "美國", "非營利・國會撥款", "https://www.rfa.org/english/rss2.xml", "English"),
-            new Src("NPR", "美國", "民間非營利公共媒體", "https://feeds.npr.org/1001/rss.xml", "English"),
-            new Src("PBS NewsHour", "美國", "民間非營利公共媒體", "https://www.pbs.org/newshour/feeds/rss/headlines", "English"),
-            new Src("ProPublica", "美國", "非營利調查報導", "https://www.propublica.org/feeds/propublica/main", "English"),
-            new Src("FactCheck.org", "美國", "事實查核・大學非營利", "https://www.factcheck.org/feed/", "English"),
+            new Src("NPR", "美國", "非營利公共媒體", "https://feeds.npr.org/1001/rss.xml", "English"),
+            new Src("PBS NewsHour", "美國", "非營利公共媒體", "https://www.pbs.org/newshour/feeds/rss/headlines", "English"),
+            new Src("ProPublica", "美國", "非營利・捐款・調查報導", "https://www.propublica.org/feeds/propublica/main", "English"),
             new Src("CBC News", "加拿大", "公共媒體", "https://www.cbc.ca/webfeed/rss/rss-topstories", "English"),
             new Src("Radio-Canada", "加拿大", "公共媒體", "https://ici.radio-canada.ca/rss/4159", "Français"),
-            // ---- 外語的科學、太空、自然：跟其他外語來源一樣預設不訂閱。挑的標準：報導而不是評論、沒有業配、文章不用付費就能讀。
-            new Src("NASA 每日天文圖", "美國", "美國政府機構・科學", "https://science.nasa.gov/feed/apod-basic/", "English").every(360),
-            new Src("Quanta Magazine", "美國", "非營利・基金會出資・科學", "https://www.quantamagazine.org/feed/", "English").every(360),
-            new Src("Science News", "美國", "非營利學會 AAAS 的期刊新聞部", "https://www.science.org/rss/news_current.xml", "English").every(60),
-            new Src("Smithsonian Magazine", "美國", "國家博物館機構的雜誌・歷史與自然", "https://www.smithsonianmag.com/rss/latest_articles/", "English").every(60),
-            // 這三家只給「Mozilla/5.0」會回 403
-            new Src("Mongabay", "美國", "非營利・基金會與捐款・環境", "https://news.mongabay.com/feed/", "English").every(60).ua(BROWSER),
-            new Src("Eos", "美國", "非營利學會 AGU・地球科學", "https://eos.org/feed", "English").every(120).ua(BROWSER),
-            new Src("ESA", "歐洲", "歐洲太空總署・多國政府機構", "https://www.esa.int/rss/latest-news-homepage.rss", "English").every(120),
-            new Src("sorae", "日本", "民營網站・廣告・宇宙", "https://sorae.info/feed", "日本語").every(60),
-            new Src("Deutschlandfunk Wissen", "德國", "公共廣播・科學", "https://www.deutschlandfunk.de/wissen-106.rss", "Deutsch").every(60),
-            new Src("CNRS Le Journal", "法國", "國家科學研究中心", "https://lejournal.cnrs.fr/rss", "Français").every(360),
-            // ---- 知識與自然：不是每天的新聞，是科學、生態、公衛的報導。預設訂閱一週有三篇以上的。
-            new Src("科技新報", "台灣", "科技媒體・自然科學版", "https://technews.tw/category/natural-science/feed/", false).know(),
-            new Src("CASE 報科學", "台灣", "臺灣大學科學教育發展中心", "https://case.ntu.edu.tw/blog/?feed=rss2", false).know().every(120).slow(),
-            new Src("我們的島", "台灣", "公視・環境紀錄報導", "https://ourisland.pts.org.tw/rss.xml", false).know().every(180),
-            new Src("窩窩", "台灣", "動物與保育報導・民間", "https://wuo-wuo.com/?format=feed&type=rss", false).know().every(120),
-            // 林業保育署一次給八千多則（三十幾 MB）：get() 只讀前面一段就斷線，所以隔久一點再抓
-            new Src("林業保育署", "台灣", "政府公告・農業部林業及自然保育署", "https://www.forest.gov.tw/data/rss//0004546", false).know().every(180),
-            new Src("聯合國新聞・衛生", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/health/feed/rss.xml", true).know().every(120),
-            new Src("聯合國新聞・氣候", "聯合國", "聯合國新聞部", "https://news.un.org/feed/subscribe/zh/news/topic/climate-change/feed/rss.xml", true).know().every(120),
-            // 維基一天一則、舊的排前面；短時間連續抓會被擋，所以半天抓一次，最多留三十天（來源給幾天就幾天）
-            new Src("歷史上的今天", "維基百科", "志工編寫的百科・CC BY-SA", "https://zh.wikipedia.org/w/api.php?action=featuredfeed&feed=onthisday&feedformat=atom", true)
-                    .know().every(720).cap(30).sorted().ua("LiuliLauncher/2 (Android TV feed reader)"),
-            new Src("臺北天文館", "台灣", "政府公告・臺北市立天文科學教育館", "https://www.tam.gov.taipei/OpenData.aspx?SN=BEF223EDDC0FDFF2", false).know().every(360).age(120),
-            new Src("研之有物", "台灣", "中央研究院・約三週一篇", "https://research.sinica.edu.tw/feed/", false).know().every(720)};
+            // ---- 5 外語事實查核
+            new Src("日本ファクトチェックセンター", "日本", "事實查核・非營利", "https://www.factcheckcenter.jp/feed", "日本語").in(5),
+            new Src("Full Fact", "英國", "事實查核・非營利", "https://fullfact.org/feed/", "English").in(5),
+            new Src("FactCheck.org", "美國", "事實查核・大學", "https://www.factcheck.org/feed/", "English").in(5),
+            // ---- 6 外語的科學、太空、自然。挑的標準：報導而不是評論、沒有業配、文章不用付費就能讀。
+            new Src("sorae", "日本", "民營・廣告・太空", "https://sorae.info/feed", "日本語").in(6).every(60),
+            new Src("ESA", "歐洲", "多國政府機構・太空", "https://www.esa.int/rss/latest-news-homepage.rss", "English").in(6).every(120),
+            new Src("Deutschlandfunk Wissen", "德國", "公共媒體・科學", "https://www.deutschlandfunk.de/wissen-106.rss", "Deutsch").in(6).every(60),
+            new Src("CNRS Le Journal", "法國", "政府研究機構・科學", "https://lejournal.cnrs.fr/rss", "Français").in(6).every(360),
+            new Src("NASA 每日天文圖", "美國", "政府機關・天文", "https://science.nasa.gov/feed/apod-basic/", "English").in(6).every(360),
+            new Src("Quanta Magazine", "美國", "非營利・基金會出資・科學", "https://www.quantamagazine.org/feed/", "English").in(6).every(360),
+            new Src("Science News", "美國", "非營利學會・科學", "https://www.science.org/rss/news_current.xml", "English").in(6).every(60),
+            new Src("Smithsonian Magazine", "美國", "國家博物館機構・歷史與自然", "https://www.smithsonianmag.com/rss/latest_articles/", "English").in(6).every(60),
+            // 這兩家只給「Mozilla/5.0」會回 403
+            new Src("Mongabay", "美國", "非營利・捐款・環境", "https://news.mongabay.com/feed/", "English").in(6).every(60).ua(BROWSER),
+            new Src("Eos", "美國", "非營利學會・地球科學", "https://eos.org/feed", "English").in(6).every(120).ua(BROWSER)};
 
-    /** 訂閱狀態是一個 long 的位元（第 i 個＝SRC[i]），所以來源最多 64 家。ALL＝全部；DEFAULT＝預設訂閱的（中文的，更新太慢的除外）。 */
-    static final long ALL = SRC.length >= 64 ? -1L : (1L << SRC.length) - 1, DEFAULT;
+    /**
+     * 訂閱狀態是一串位元（第 i 個＝SRC[i]），每 64 家一個 long。這些陣列一律當成不能改的：要改就用 with() 換一份新的，
+     * 所以別的執行緒拿到的那一份不會改到一半。ALL＝全部；DEFAULT＝預設訂閱的（中文的）。
+     */
+    static final long[] ALL = new long[(SRC.length + 63) / 64], DEFAULT = new long[ALL.length];
 
     static {
-        long d = 0;
-        for (int i = 0; i < SRC.length; i++) if (SRC[i].lang == ZH && !SRC[i].off) d |= 1L << i;
-        DEFAULT = d;
+        for (int i = 0; i < SRC.length; i++) {
+            ALL[i >> 6] |= 1L << (i & 63);
+            if (SRC[i].lang == ZH && !SRC[i].off) DEFAULT[i >> 6] |= 1L << (i & 63);
+        }
     }
 
-    volatile long mask = DEFAULT;
+    static boolean on(long[] m, int i) {
+        return (m[i >> 6] >> (i & 63) & 1) != 0;
+    }
+
+    /** 第 i 家改成訂閱／不訂閱後的新狀態（原本那一份不動）。 */
+    static long[] with(long[] m, int i, boolean v) {
+        long[] n = m.clone();
+        if (v) n[i >> 6] |= 1L << (i & 63);
+        else n[i >> 6] &= ~(1L << (i & 63));
+        return n;
+    }
+
+    /** 訂閱了幾家；below＝只算排在第 below 家前面的（-1＝全部）。 */
+    static int count(long[] m, int below) {
+        int n = 0;
+        for (int i = 0, end = below < 0 ? SRC.length : below; i < end; i++) if (on(m, i)) n++;
+        return n;
+    }
+
+    volatile long[] mask = DEFAULT;
     /** 簡體原文要不要轉成繁體字形（設定裡可以關）。 */
     static volatile boolean s2t = true;
 
@@ -266,7 +372,7 @@ final class News {
                 }
                 long now = SystemClock.elapsedRealtime();
                 for (int i = 0; i < SRC.length; i++) {
-                    if ((mask >> i & 1) == 0) {         // 沒訂閱的不連線
+                    if (!on(mask, i)) {         // 沒訂閱的不連線
                         if (bySrc[i] != null) {
                             bySrc[i] = null;
                             at[i] = 0;
@@ -381,6 +487,8 @@ final class News {
                 int e = h < 0 ? -1 : it.indexOf('"', h + 6);
                 if (e > 0) link = it.substring(h + 6, e);
             }
+            if (title.indexOf('<') >= 0) title = clean(title.replaceAll("<[^>]{0,300}>", ""));      // 焦點事件的標題外面包了一層連結
+            if (!wanted(s, it, title)) continue;
             if (title.isEmpty() || title.contains("外汇牌价") || title.contains("外匯牌價")) continue;      // KBS 每天一則匯率表，不是新聞
             if (title.matches("[0-9]{4}年[0-9]{1,2}月[0-9]{1,2}日")) continue;      // 聯合國新聞的每日摘要，標題只有日期
             if (title.startsWith("[")) {                // 央廣的標題前面有「[國際] 」
@@ -405,6 +513,22 @@ final class News {
             out.add(new Item(src, title, link, im, when(clean(date)), author(s, it), mark, body(s, it, title)));
         }
         return out.toArray(new Item[0]);
+    }
+
+    private static final java.util.regex.Pattern CATEGORY = java.util.regex.Pattern.compile("<category\\b[^>]*>(.*?)</category>", java.util.regex.Pattern.DOTALL);
+
+    /** 這一則照來源的篩選規則要不要列（only／skip 比對 RSS 的 <category>，drop 比對標題）。沒有規則的來源一律列。 */
+    private static boolean wanted(Src s, String it, String title) {
+        if (s.drop != null && title.matches(s.drop)) return false;
+        if (s.only == null && s.skip == null) return true;
+        boolean hit = false;
+        java.util.regex.Matcher m = CATEGORY.matcher(it);
+        while (m.find()) {
+            String c = clean(m.group(1));
+            if (s.skip != null) for (String k : s.skip) if (c.contains(k)) return false;
+            if (s.only != null) for (String k : s.only) if (c.equals(k)) hit = true;
+        }
+        return s.only == null || hit;
     }
 
     private static final java.util.regex.Pattern MEDIA = java.util.regex.Pattern.compile("<(?:media:thumbnail|media:content|enclosure)\\b[^>]*>");
@@ -495,6 +619,11 @@ final class News {
                 int dot = t.indexOf('.');
                 if (dot > 0) t = t.substring(0, dot) + t.substring(Math.max(t.lastIndexOf('+'), t.lastIndexOf('-')));
                 return new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", java.util.Locale.US).parse(t).getTime();
+            }
+            if (s.indexOf('/') > 0 && (s.endsWith("AM") || s.endsWith("PM"))) {        // Tuổi Trẻ：「12/15/2026 7:29:00 AM」，越南時間
+                java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("M/d/yyyy h:mm:ss a", java.util.Locale.US);
+                f.setTimeZone(java.util.TimeZone.getTimeZone("GMT+7"));
+                return f.parse(s).getTime();
             }
             return new java.text.SimpleDateFormat("EEE, d MMM yyyy HH:mm:ss z", java.util.Locale.US).parse(s).getTime();
         } catch (Exception e) {
@@ -640,7 +769,61 @@ final class News {
         return s.replace('\u3000', ' ').replaceAll("\\s+", " ").trim();
     }
 
-    /** 只讀前 200 KB：央廣一次給四百多 KB，前幾則就夠了。 */
+    /** 內文類的欄位：一則裡這幾個欄位各自最多留 FIELD 個字，超過的跳過不留。 */
+    private static final String[] HEAVY = {"description", "content:encoded", "summary", "content"};
+    private static final int FIELD = 30_000, KEEP = 400_000, READ = 8_000_000;
+
+    /**
+     * 邊讀邊瘦身：內文欄位讀滿 FIELD 個字就不再留，一直跳到那個欄位的結束標籤再接著留——後面的日期、分類、配圖和下一則都還讀得到。
+     * 沒有這一步的時候是「整份只讀前 40 萬字」，我們的島一則內文就四十幾萬字，連第一則都讀不完；內文太長的來源解析也慢。
+     * 留下來的最多 KEEP 個字，總共最多讀 READ 個字就斷線（林業保育署一次給三十幾 MB）。
+     */
+    static String slim(java.io.Reader rd) throws java.io.IOException {
+        StringBuilder sb = new StringBuilder(), name = new StringBuilder();
+        char[] buf = new char[8192];
+        String field = null;            // 現在在哪個內文欄位裡（null＝不在）
+        int start = 0, n;               // 這個欄位從 sb 的哪裡開始
+        boolean skip = false, tag = false;
+        long total = 0;
+        while (sb.length() < KEEP && total < READ && (n = rd.read(buf)) > 0) {
+            total += n;
+            for (int i = 0; i < n; i++) {
+                char ch = buf[i];
+                if (tag) {                              // 正在收標籤的名字（「<」後面到空白或「>」為止）
+                    if (ch == '>' || ch == ' ' || ch == '\n' || ch == '\t' || ch == '\r' || name.length() > 20) {
+                        tag = false;
+                        String t = name.toString();
+                        if (field == null) {
+                            for (String h : HEAVY) {
+                                if (t.equals(h)) {
+                                    field = h;
+                                    start = sb.length();
+                                }
+                            }
+                        } else if (t.length() == field.length() + 1 && t.charAt(0) == '/' && t.endsWith(field)) {
+                            if (skip) {                 // 跳過的那一段補上結尾，讓這一則還是完整的
+                                int cd = sb.indexOf("<![CDATA[", start);
+                                if (cd >= 0 && cd < start + 300 && sb.indexOf("]]>", cd) < 0) sb.append("]]>");
+                                sb.append("</").append(field);
+                            }
+                            field = null;
+                            skip = false;
+                        }
+                    } else name.append(ch);
+                } else if (ch == '<') {
+                    tag = true;
+                    name.setLength(0);
+                }
+                if (!skip) {
+                    sb.append(ch);
+                    if (field != null && sb.length() - start > FIELD && !tag) skip = true;
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 抓一份 RSS（經過 slim() 瘦身）。 */
     static String get(String address) throws Exception {
         return get(address, "Mozilla/5.0", 20000);
     }
@@ -655,12 +838,7 @@ final class News {
         c.setReadTimeout(timeout);
         c.setRequestProperty("User-Agent", ua);
         try (InputStream in = c.getInputStream()) {
-            InputStreamReader rd = new InputStreamReader(in, "UTF-8");
-            StringBuilder sb = new StringBuilder();
-            char[] buf = new char[8192];
-            int n;
-            while (sb.length() < 400_000 && (n = rd.read(buf)) > 0) sb.append(buf, 0, n);
-            return sb.toString();
+            return slim(new InputStreamReader(in, "UTF-8"));
         } finally {
             c.disconnect();
         }

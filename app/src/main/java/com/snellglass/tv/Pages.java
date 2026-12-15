@@ -18,7 +18,7 @@ final class Pages {
             p.nav("地點", null, () -> ui.open(cities())).val = () -> Weather.NAMES[Weather.index(conf.city)];
             p.nav("鄉鎮市區", null, () -> ui.open(towns())).val = () -> conf.town.isEmpty() ? "全區" : conf.town;
             p.nav("資訊列", "主畫面下方那一行：要顯示哪些類型、順序、自動輪播", () -> ui.open(carousel())).val = () -> !conf.bar ? "關" : conf.carList.length + " 個類型" + (conf.barAuto ? "・輪播" : "");
-            p.nav("新聞", "各國公共媒體、事實查核；輪播、配圖、訂閱來源", () -> ui.open(news())).val = () -> conf.newsBar ? "開・" + Long.bitCount(conf.newsMask & News.ALL) + " 家" : "關";
+            p.nav("新聞", "各國公共媒體、事實查核；輪播、配圖、訂閱來源", () -> ui.open(news())).val = () -> conf.newsBar ? "開・" + News.count(conf.newsMask, -1) + " 家" : "關";
             p.nav("簡潔模式", "閒置時只留時間與天氣", () -> ui.open(minimal())).val = () -> conf.idle <= 0 ? "手動" : IDLE.text(idleIndex());
             p.nav("訊號源", "HDMI、AV、電視", () -> ui.open(sources()));
             p.nav("顯示／隱藏 App", null, () -> ui.open(hiddenApps()));
@@ -91,24 +91,19 @@ final class Pages {
             toggle(p, "顯示配圖", "來源有附圖才有；連結失效或不是圖片的不顯示", () -> conf.newsPic, () -> conf.newsPic = !conf.newsPic);
             toggle(p, "顯示時間與作者", "來源有提供才有", () -> conf.newsMeta, () -> conf.newsMeta = !conf.newsMeta);
             toggle(p, "簡體轉成繁體", "只轉字形，不改用語；關掉就照原文顯示簡體", () -> conf.newsS2t, () -> conf.newsS2t = !conf.newsS2t);
-            p.nav("中文來源", "預設全部訂閱", () -> ui.open(newsSources("中文來源", 0))).val = () -> newsCount(0);
-            p.nav("知識與自然", "科學、生態、公衛、歷史上的今天；預設訂閱一週有三篇以上的", () -> ui.open(newsSources("知識與自然", 3))).val = () -> newsCount(3);
-            p.nav("英文來源", "各國公共媒體與查核單位的英文版；預設不訂閱", () -> ui.open(newsSources("英文來源", 1))).val = () -> newsCount(1);
-            p.nav("各國語言來源", "日文、韓文、德文、法文；預設不訂閱", () -> ui.open(newsSources("各國語言來源", 2))).val = () -> newsCount(2);
+            for (int g = 0; g < News.GROUPS.length; g++) {
+                final int group = g;
+                p.nav(News.GROUPS[g][0], News.GROUPS[g][1], () -> ui.open(newsSources(News.GROUPS[group][0], group))).val = () -> newsCount(group);
+            }
         });
-    }
-
-    /** 0＝中文、1＝英文、2＝其他語言、3＝知識與自然。 */
-    private static int newsGroup(News.Src s) {
-        return s.cat == 1 ? 3 : s.lang == News.ZH ? 0 : "English".equals(s.lang) ? 1 : 2;
     }
 
     private String newsCount(int group) {
         int on = 0, all = 0;
         for (int i = 0; i < News.SRC.length; i++) {
-            if (newsGroup(News.SRC[i]) != group) continue;
+            if (News.SRC[i].group() != group) continue;
             all++;
-            if ((conf.newsMask >> i & 1) != 0) on++;
+            if (News.on(conf.newsMask, i)) on++;
         }
         return on + "／" + all;
     }
@@ -117,10 +112,10 @@ final class Pages {
         return new Launcher.Page(title, "左右鍵或確定切換訂閱；沒訂閱的不會連線", p -> {
             for (int i = 0; i < News.SRC.length; i++) {
                 final News.Src s = News.SRC[i];
-                if (newsGroup(s) != group) continue;
-                final long bit = 1L << i;
-                toggle(p, s.country + "・" + s.name, (group == 2 ? s.lang + "・" : "") + s.kind, () -> (conf.newsMask & bit) != 0, () -> {
-                    conf.newsMask ^= bit;
+                if (s.group() != group) continue;
+                final int k = i;
+                toggle(p, s.country + "・" + s.name, (s.lang == News.ZH ? "" : s.lang + "・") + s.kind, () -> News.on(conf.newsMask, k), () -> {
+                    conf.newsMask = News.with(conf.newsMask, k, !News.on(conf.newsMask, k));
                     conf.save();
                 });
             }

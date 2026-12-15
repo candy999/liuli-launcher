@@ -789,9 +789,9 @@ final class Screens {
 
         /** 從主畫面的輪播列進來：停在那一家的那一則。 */
         void jump(Launcher l, News.Item t) {
-            long mask = l.news.mask;
-            if ((mask >> t.src & 1) == 0) return;
-            src = Long.bitCount(mask & ((1L << t.src) - 1));
+            long[] mask = l.news.mask;
+            if (!News.on(mask, t.src)) return;
+            src = News.count(mask, t.src);
             News.Item[] a = l.news.lists[t.src];
             item = 0;
             for (int i = 0; a != null && i < a.length; i++) if (a[i].link.equals(t.link)) item = i;
@@ -803,13 +803,13 @@ final class Screens {
             news = l.news;
             Snap s = new Snap();
             News.Item[][] ls = l.news.lists;
-            long mask = l.news.mask;
+            long[] mask = l.news.mask;
             int k = 0;
-            s.ids = new int[Long.bitCount(mask & News.ALL)];
+            s.ids = new int[News.count(mask, -1)];
             s.lists = new News.Item[s.ids.length][];
             for (int i = 0; i < News.SRC.length; i++) {
                 cnt[i] = ls[i] == null ? 0 : ls[i].length;
-                if ((mask >> i & 1) == 0) continue;
+                if (!News.on(mask, i)) continue;
                 s.ids[k] = i;
                 s.lists[k] = ls[i];
                 k++;
