@@ -2285,7 +2285,48 @@ final class Screens {
                 if (fin.capUsd > 0) r.d.st("加密貨幣總市值", nd(fin.capUsd, 2) + " 兆美元");
                 r.d.text = "比特幣佔全部加密貨幣市值的比例。市佔上升通常表示資金從其他幣回到比特幣。";
             }
-            return new Tab[]{t1, t2, t4, t3, t5};        // 跟資訊列卡片同順序：加權、台指期、開收盤與除息、匯率與美股、加密貨幣
+            // 6. 金屬：近三個月的期貨價。鐵礦砂、鋅、鎳、錫在這個來源沒有每天更新的報價（停在幾個月前或沒有資料），所以鐵用鋼捲代表
+            Tab t6 = new Tab("金屬", "國際期貨・Yahoo Finance・延遲報價");
+            futures(t6, fin, new String[][]{
+                    {"GC=F", "黃金", "美元／盎司", "金飾和金條的價格跟著它走；市場不安或利率下降時常會上漲。"},
+                    {"SI=F", "白銀", "美元／盎司", "一半以上用在工業：太陽能板、電子接點、焊料；也是銀飾的原料。"},
+                    {"HG=F", "銅", "美元／磅", "電線、馬達、電路板、電動車和資料中心都要用；常被當成景氣的溫度計。"},
+                    {"ALI=F", "鋁", "美元／公噸", "鋁罐、門窗、汽車和飛機的結構、散熱片的原料；煉鋁很耗電，電價貴的時候跟著漲。"},
+                    {"HRC=F", "鋼（熱軋鋼捲）", "美元／短噸", "美國中西部的熱軋鋼捲價，代表鋼鐵的行情；鋼筋、汽車鋼板、家電外殼的上游。"},
+                    {"PL=F", "鉑（白金）", "美元／盎司", "汽車觸媒、氫能設備的電極和飾品用的金屬。"},
+                    {"PA=F", "鈀", "美元／盎司", "主要用在汽油車的觸媒轉化器，也用在電子零件的電容。"}});
+            // 前五頁跟資訊列卡片同順序：加權、台指期、開收盤與除息、匯率與美股（卡片上還有比特幣）、金屬；加密貨幣沒有自己的卡，排最後
+            return new Tab[]{t1, t2, t4, t3, t6, t5};
+        }
+
+        /** 一組期貨各佔一行：現價、比前一個交易日、近三個月的走勢。[cm] 每一項是｛代號、名稱、單位、說明｝。 */
+        private static void futures(Tab t, Finance fin, String[][] cm) {
+            for (String[] c : cm) {
+                float[] h = fin.range(c[0], "3mo");
+                if (h == null || h.length < 2) {
+                    t.add(c[1], "讀取中…", "", FAINT).d.text = c[3];
+                    continue;
+                }
+                float last = h[h.length - 1], prev = h[h.length - 2], lo = h[0], hi = h[0];
+                for (float x : h) {
+                    lo = Math.min(lo, x);
+                    hi = Math.max(hi, x);
+                }
+                final int dg = last >= 200f ? 1 : last >= 20f ? 2 : 3;      // 銅一磅才五美元多：價格小的多留幾位小數
+                double df = last - prev, p3 = (last - h[0]) / h[0] * 100.0;
+                Row r = t.add(c[1], c[2] + "・近三個月 " + sg(p3, 1) + "%", nd(last, dg) + "　" + sg(df / prev * 100.0, 1) + "%", tone(df));
+                r.d.big = nd(last, dg);
+                r.d.unit = c[2];
+                r.d.line = "比前一個交易日 " + sg(df / prev * 100.0, 2) + "%・近三個月 " + sg(p3, 1) + "%";
+                r.d.lineCol = tone(df);
+                r.d.graph = true;
+                r.d.chart = h;
+                r.d.ax(c[2], "日期", back(91, 7));
+                r.d.base = h[0];
+                r.d.cap = "近三個月・一天一點・虛線是三個月前的價格";
+                r.d.st("三個月最高", nd(hi, dg)).st("三個月最低", nd(lo, dg)).st("三個月前", nd(h[0], dg));
+                r.d.text = c[3] + "美國期貨報價，可能延遲，僅供參考。";
+            }
         }
 
         // ---------------------------------------------------------- 技術宅
@@ -2796,7 +2837,7 @@ final class Screens {
                     for (String x : iv.first) r.d.st("頭獎", x);
                 }
             }
-            // 5. 物價：蔬菜、水果、蛋肉水產、原物料
+            // 5. 物價：蔬菜、水果、米、蛋肉水產、原物料
             final Prices pr = lf.prices;
             final String[] pn = {"蔬菜", "水果", "蛋肉水產"};
             final String[] ps = {"農業部開放資料・全台批發市場", "農業部開放資料・全台批發市場", "中央畜產會、漁業署（台北魚市）、農業部"};
@@ -2915,41 +2956,12 @@ final class Screens {
                 if (rows == 0) t.add(pr.tried ? "暫時抓不到" : "讀取中…", "", "", FAINT);
             }
             // 原物料：國際期貨價，領先國內的飼料、麵粉、油、糖價格
-            {
-                Tab t = pt[3] = new Tab("原物料", "國際期貨・Yahoo Finance・延遲報價");
-                final Finance fin = l.geek().fin;
-                final String[][] cm = {
-                        {"ZS=F", "黃豆", "美分／英斗", "沙拉油、豆漿、豆腐的原料，也是飼料的主原料；它漲了幾個月後，雞蛋和豬肉會跟著漲。"},
-                        {"ZC=F", "玉米", "美分／英斗", "飼料的主原料，臺灣幾乎全靠進口；是肉和蛋的上游成本。"},
-                        {"ZW=F", "小麥", "美分／英斗", "麵粉、麵包、麵條的原料。"},
-                        {"SB=F", "糖", "美分／磅", "飲料和烘焙的原料。"},
-                        {"KC=F", "咖啡豆", "美分／磅", "阿拉比卡咖啡豆，咖啡價格的上游。"}};
-                for (String[] c : cm) {
-                    float[] h = fin.range(c[0], "3mo");
-                    if (h == null || h.length < 2) {
-                        t.add(c[1], "讀取中…", "", FAINT).d.text = c[3];
-                        continue;
-                    }
-                    float last = h[h.length - 1], prev = h[h.length - 2], lo = h[0], hi = h[0];
-                    for (float x : h) {
-                        lo = Math.min(lo, x);
-                        hi = Math.max(hi, x);
-                    }
-                    double df = last - prev, p3 = (last - h[0]) / h[0] * 100.0;
-                    Row r = t.add(c[1], c[2] + "・近三個月 " + sg(p3, 1) + "%", nd(last, 1) + "　" + sg(df / prev * 100.0, 1) + "%", tone(df));
-                    r.d.big = nd(last, 1);
-                    r.d.unit = c[2];
-                    r.d.line = "比前一個交易日 " + sg(df / prev * 100.0, 2) + "%・近三個月 " + sg(p3, 1) + "%";
-                    r.d.lineCol = tone(df);
-                    r.d.graph = true;
-                    r.d.chart = h;
-                    r.d.ax(c[2], "日期", back(91, 7));
-                    r.d.base = h[0];
-                    r.d.cap = "近三個月・一天一點・虛線是三個月前的價格";
-                    r.d.st("三個月最高", nd(hi, 1)).st("三個月最低", nd(lo, 1)).st("三個月前", nd(h[0], 1));
-                    r.d.text = c[3] + "美國期貨報價，可能延遲，僅供參考。";
-                }
-            }
+            futures(pt[3] = new Tab("原物料", "國際期貨・Yahoo Finance・延遲報價"), l.geek().fin, new String[][]{
+                    {"ZS=F", "黃豆", "美分／英斗", "沙拉油、豆漿、豆腐的原料，也是飼料的主原料；它漲了幾個月後，雞蛋和豬肉會跟著漲。"},
+                    {"ZC=F", "玉米", "美分／英斗", "飼料的主原料，臺灣幾乎全靠進口；是肉和蛋的上游成本。"},
+                    {"ZW=F", "小麥", "美分／英斗", "麵粉、麵包、麵條的原料。"},
+                    {"SB=F", "糖", "美分／磅", "飲料和烘焙的原料。"},
+                    {"KC=F", "咖啡豆", "美分／磅", "阿拉比卡咖啡豆，咖啡價格的上游。"}});
             // 6. 水庫：你的縣市靠的那幾座排前面
             Tab t6 = new Tab("水庫", lf.resFrom.isEmpty() ? "水庫蓄水情形" : lf.resFrom + "・蓄水率＝有效蓄水量÷有效容量");
             Life.Res[] rs = lf.reservoirs;
@@ -2973,7 +2985,7 @@ final class Screens {
                             : mine.length == 0 && pass == 1 ? home + l.conf.town + "主要靠" + (TownWater.other(home, l.conf.town).isEmpty() ? "河川、地下水或小型水庫" : TownWater.other(home, l.conf.town)) + "供水，這裡列的是全臺主要水庫。" : "";
                 }
             }
-            return new Tab[]{t1, pt[0], pt[1], pt[4], pt[2], pt[3], t2, t3, t6, t4};        // 災防假、物價五頁（蔬菜、水果、米、蛋肉水產、原物料）、油價、用電、水庫、統一發票
+            return new Tab[]{t1, pt[0], pt[1], pt[4], pt[2], pt[3], t2, t3, t6, t4};        // 災防假、物價五頁（蔬菜、水果、米、蛋肉水產、原物料）、油價、用電、水庫、發票（順序改了要跟著改 Launcher.openBar 的 lifeTab）、統一發票
         }
 
         // ---------------------------------------------------------- 畫

@@ -38,7 +38,7 @@ final class Geek {
     /** 五張卡片的寬度比例，每個模式照自己的內容分（每列加起來都是 5.75）：[0] 技術宅、[1] 金融圈、[2] 氣象通。 */
     private static final float[][] WEIGHT = {
             {1.2f, 1f, 1f, 1.3f, 1.25f},          // CPU、GPU、記憶體、網路、系統
-            {1.05f, 0.9f, 1f, 1.8f, 1f},          // 加權、台指期、匯率＋美股、開收盤＋除息（要列好幾檔，最寬）、加密貨幣
+            {1.05f, 0.9f, 1f, 1.8f, 1f},          // 加權、台指期、匯率＋美股（和加密貨幣輪流）、開收盤＋除息（要列好幾檔，最寬）、金屬
             {1.2f, 0.85f, 1f, 1f, 1.7f}};         // 降雨、紫外線、日出日落、體感、特報（整句文字，最寬）
 
     private static float[] weight(int mode) {
@@ -194,7 +194,7 @@ final class Geek {
                 Weather.Now w = wx;
                 long key = System.currentTimeMillis() / 60000L * 31L + System.identityHashCode(w) * 7L + feeds.seq * 131L + fin.seq * 977L + m + Math.round(u * 100f) * 1009L
                         + life.seq * 499L + (ar == null ? 0 : ar.seq * 271L)
-                        + (m == WEATHER && alertRoll ? ms() / ROLL_MS * 13L : m == FINANCE && divRoll ? ms() / DIV_MS * 13L
+                        + (m == WEATHER && alertRoll ? ms() / ROLL_MS * 13L : m == FINANCE ? ms() / DIV_MS * 13L
                         : m == LIFE || m == ARTS ? ms() / PAGE_MS * 13L : 0L);
                 if (key == infoKey && !fresh) continue;
                 infoKey = key;
@@ -616,8 +616,11 @@ final class Geek {
         Finance.Q q = fin.taiex;
         if (q != null) trend(cx[0], cw[0], fin.taiexH, q.prev, tone(q.diff()));
         if ((q = fin.txf) != null) trend(cx[1], cw[1], fin.txfH, q.prev, tone(q.diff()));
-        if ((q = fin.twd) != null) trend(cx[2], cw[2], q.h, q.prev, tone(q.diff()));
-        if ((q = fin.btc) != null) trend(cx[4], cw[4], q.h, 0, tone(q.diff()));
+        final boolean pg2 = ms() / PAGE_MS % 2 == 1;             // 每 5 秒換一頁：匯率那張卡換成加密貨幣，金屬換下一組
+        if (pg2) {
+            if ((q = fin.btc) != null) trend(cx[2], cw[2], q.h, 0, tone(q.diff()));
+        } else if ((q = fin.twd) != null) trend(cx[2], cw[2], q.h, q.prev, tone(q.diff()));
+        if ((q = fin.gold) != null) trend(cx[4], cw[4], q.h, q.prev, tone(q.diff()));
         // 1. 加權指數
         q = fin.taiex;
         if (q == null) {
@@ -636,14 +639,26 @@ final class Geek {
             head(cx[1], cw[1], "台指期", (fin.txNight ? "夜盤" : "日盤") + (fin.stale(fin.txOk) ? "・沒更新" : fin.txClosed ? "・已收" : ""), String.format(Locale.US, "%,.0f", q.last), "", false);
             line(chg(q, 0), 1, tone(q.diff()), 0f);
         }
-        // 3. 美元台幣與美股三大指數
-        q = fin.twd;
-        head(cx[2], cw[2], "美元／台幣", q != null && fin.stale(fin.slowOk) ? "沒更新" : "", q == null ? "—" : String.format(Locale.US, "%.2f", q.last), "", false);
-        if (q == null) line(wait(fin.slowTried), 2, FAINT, 0f);
-        else line(sgn(q.pct(), 2) + "%", 2, tone(q.diff()), 70f);
-        mini(2, 19f, "道瓊", fin.dji);
-        mini(2, 31f, "標普", fin.spx);
-        mini(2, 43f, "那指", fin.ndq);
+        // 3. 美元台幣與美股三大指數，和加密貨幣（比特幣、以太幣）整張輪流
+        if (!pg2) {
+            q = fin.twd;
+            head(cx[2], cw[2], "美元／台幣", q != null && fin.stale(fin.slowOk) ? "沒更新" : "", q == null ? "—" : String.format(Locale.US, "%.2f", q.last), "", false);
+            if (q == null) line(wait(fin.slowTried), 2, FAINT, 0f);
+            else line(sgn(q.pct(), 2) + "%", 2, tone(q.diff()), 70f);
+            mini(2, 19f, "道瓊", fin.dji);
+            mini(2, 31f, "標普", fin.spx);
+            mini(2, 43f, "那指", fin.ndq);
+        } else {
+            q = fin.btc;
+            float br = head(cx[2], cw[2], "比特幣", "USD・24 小時", q == null ? "—" : String.format(Locale.US, "%,.0f", q.last), "", false);
+            if (q == null) line(wait(fin.slowTried), 2, FAINT, 0f);
+            else line(sgn(q.pct(), 2) + "%", 2, tone(q.diff()), 0f);
+            Finance.Q e = fin.eth;
+            if (e != null) {
+                t("以太幣 " + String.format(Locale.US, "%,.0f", e.last), cx[2] + cw[2] - 10f, 34f, 9.5f, 0, SOFT, Paint.Align.RIGHT, Math.max(24f, cx[2] + cw[2] - 14f - br));
+                t(sgn(e.pct(), 2) + "%", cx[2] + cw[2] - 10f, 45f, 9.5f, 1, tone(e.diff()), Paint.Align.RIGHT, 0f);
+            }
+        }
         // 4. 開收盤倒數，右半邊是盤中數據／除息／公開申購
         long[] tw = session(java.util.TimeZone.getTimeZone("Asia/Taipei"), 9 * 60, 13 * 60 + 30, true);
         long[] us = session(java.util.TimeZone.getTimeZone("America/New_York"), 9 * 60 + 30, 16 * 60, false);
@@ -742,15 +757,19 @@ final class Geek {
         }
         t(mk[0] == 1 ? "後收盤" : "後開盤", px + 2f, 30f, 10f, 0, FAINT, Paint.Align.LEFT, 0f);
         line((usMain ? "台股 " : "美股 ") + words(ot[1]) + (ot[0] == 1 ? "後收盤" : "後開盤"), 3, ot[0] == 1 ? SOFT : FAINT, hasDv ? dvW + 6f : 0f);
-        // 5. 加密貨幣
-        q = fin.btc;
-        float br = head(cx[4], cw[4], "比特幣", "USD・24 小時", q == null ? "—" : String.format(Locale.US, "%,.0f", q.last), "", false);
-        if (q == null) line(wait(fin.slowTried), 4, FAINT, 0f);
-        else line(sgn(q.pct(), 2) + "%", 4, tone(q.diff()), 0f);
-        Finance.Q e = fin.eth;
-        if (e != null) {
-            t("以太幣 " + String.format(Locale.US, "%,.0f", e.last), cx[4] + cw[4] - 10f, 34f, 9.5f, 0, SOFT, Paint.Align.RIGHT, Math.max(24f, cx[4] + cw[4] - 14f - br));
-            t(sgn(e.pct(), 2) + "%", cx[4] + cw[4] - 10f, 45f, 9.5f, 1, tone(e.diff()), Paint.Align.RIGHT, 0f);
+        // 5. 金屬：黃金放大字，右邊三行每 5 秒換一頁（白銀、銅、鋁／鋼、鉑、鈀）
+        q = fin.gold;
+        head(cx[4], cw[4], "黃金", "美元／盎司", q == null ? "—" : String.format(Locale.US, "%,.0f", q.last), "", false);
+        if (q == null) line(wait(fin.metalTried), 4, FAINT, 0f);
+        else line(sgn(q.pct(), 2) + "%", 4, tone(q.diff()), 70f);
+        if (!pg2) {
+            mini(4, 19f, "白銀", fin.silver);
+            mini(4, 31f, "銅", fin.copper);
+            mini(4, 43f, "鋁", fin.alu);
+        } else {
+            mini(4, 19f, "鋼", fin.steel);
+            mini(4, 31f, "鉑", fin.plat);
+            mini(4, 43f, "鈀", fin.pall);
         }
         commit(b);
     }

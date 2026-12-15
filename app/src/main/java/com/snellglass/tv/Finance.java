@@ -150,6 +150,20 @@ final class Finance {
                     fastTried = true;
                     seq++;
                 }
+                // 資訊列金屬那張卡：期貨是延遲報價，五分鐘抓一次就夠；還沒抓到時半分鐘再試
+                if (metalAt == 0 || now - metalAt > (gold == null ? 30_000L : 5 * 60_000L)) {
+                    metalAt = now;
+                    Q q;
+                    if ((q = yahoo("GC=F")) != null) gold = q;
+                    if ((q = yahoo("SI=F")) != null) silver = q;
+                    if ((q = yahoo("HG=F")) != null) copper = q;
+                    if ((q = yahoo("ALI=F")) != null) alu = q;
+                    if ((q = yahoo("HRC=F")) != null) steel = q;
+                    if ((q = yahoo("PL=F")) != null) plat = q;
+                    if ((q = yahoo("PA=F")) != null) pall = q;
+                    metalTried = true;
+                    seq++;
+                }
                 if (slowAt == 0 || now - slowAt > 60_000L) {
                     slowAt = now;
                     Q q;
@@ -310,6 +324,10 @@ final class Finance {
     /** 成交量前幾名：{名稱, 收盤, 漲跌}。 */
     volatile String[][] active;
     volatile Q sox, tnx, dxy, gold, oil, jpy, eur, cny;
+    /** 資訊列金屬那張卡：白銀、銅、鋁、熱軋鋼捲、鉑、鈀。 */
+    volatile Q silver, copper, alu, steel, plat, pall;
+    private long metalAt;
+    volatile boolean metalTried;
     /** 台積電現股（算 ADR 折溢價用）；沒有是 -1。 */
     volatile double tsmc = -1;
     /** 加密貨幣恐懼與貪婪指數 0–100（-1＝沒有）、比特幣市佔 %、整體市值（兆美元）。 */
@@ -382,7 +400,6 @@ final class Finance {
             if ((q = yahoo("%5ESOX")) != null) sox = q;
             if ((q = yahoo("%5ETNX")) != null) tnx = q;
             if ((q = yahoo("DX-Y.NYB")) != null) dxy = q;
-            if ((q = yahoo("GC=F")) != null) gold = q;
             if ((q = yahoo("CL=F")) != null) oil = q;
             if ((q = yahoo("JPYTWD=X")) != null) jpy = q;
             if ((q = yahoo("EURTWD=X")) != null) eur = q;
