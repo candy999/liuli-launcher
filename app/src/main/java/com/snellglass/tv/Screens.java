@@ -140,6 +140,14 @@ final class Screens {
         boolean canStep(int dir) {
             return true;
         }
+
+        /** 繪圖執行緒，每格、主畫面開始畫之前：要自己用 GL 畫東西的頁（求籤的 3D 場景）在這裡先畫到離屏貼圖。 */
+        void pre(GlassRenderer r, float dt, float u) {
+        }
+
+        /** 繪圖執行緒，兩層貼圖畫完之後：把 [pre] 畫好的東西貼上去。[a] 透明度，[ox]、[oy] 整頁的位移（像素）。 */
+        void post(GlassRenderer r, float a, float ox, float oy, float u) {
+        }
     }
 
     static void set(float[] o, float x, float y, float w, float h, float rad) {
@@ -374,6 +382,7 @@ final class Screens {
                     b.recycle();
                 }
             }
+            full.pre(r, dt, u);
         }
 
         /** 繪圖執行緒：fo＝進場進度，kick＝撞牆的位移（px）。 */
@@ -403,6 +412,7 @@ final class Screens {
                 }
                 r.sprite(tex[i], shownRect[i][0] * u + kick + (i == sk ? slx : 0f), shownRect[i][1] * u + oy + (i == sk ? sly : 0f), tex[i].w, tex[i].h, i == sk ? sa : a);
             }
+            full.post(r, a, kick, oy, u);
         }
     }
 
@@ -988,6 +998,7 @@ final class Screens {
                         int sp = t.lastIndexOf(' ', nb);
                         if (sp > nb / 3) nb = sp + 1;
                     }
+                    if (nb > 2 && nb < t.length() && "，。、；：！？）」』…".indexOf(t.charAt(nb)) >= 0) nb--;      // 標點不放行首：帶前一個字一起換行
                     out.add(t.substring(0, nb).trim());
                     t = t.substring(nb).trim();
                 }
@@ -1476,10 +1487,12 @@ final class Screens {
     static final class CalendarScreen extends Full {
         private final Calendar sel = Calendar.getInstance();
         private volatile int want;
+        private Launcher host;
         private static final float X = 56f, GW = 520f, top = 112f, RX = 622f, RW = 290f;
 
         @Override
         void open(Launcher l) {
+            host = l;
             sel.setTimeInMillis(System.currentTimeMillis());
             all();
             warm();
@@ -1577,6 +1590,11 @@ final class Screens {
 
         @Override
         void ok() {
+            Calendar now = Calendar.getInstance();
+            if (host != null && sel.get(Calendar.YEAR) == now.get(Calendar.YEAR) && sel.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)) {
+                host.openFull(host.qqScreen);          // 已經在今天：確定鍵＝求籤
+                return;
+            }
             sel.setTimeInMillis(System.currentTimeMillis());
             moved(-1);
         }
@@ -1613,7 +1631,7 @@ final class Screens {
                     c.drawCircle((cx - sw * 0.5f - 6f) * u, (yy + ch * 0.5f + 13f) * u, 2.2f * u, PB);
                 }
             }
-            ct(c, l, "↑↓←→ 選日期，越過邊界自動翻月　確定鍵回到今天　返回鍵回主畫面", X + 8f, 504f, 12.5f, 0, DIM, Paint.Align.LEFT, 0f);
+            ct(c, l, "↑↓←→ 選日期，越過邊界自動翻月　確定鍵回到今天（在今天按＝求籤）　返回鍵回主畫面", X + 8f, 504f, 12.5f, 0, DIM, Paint.Align.LEFT, 0f);
 
             return;
             }
@@ -3379,6 +3397,388 @@ final class Screens {
             int room = Math.max(0, (int) ((bottom - hintH - y) / 19.5f));
             for (int i = 0; i < tl.size() && i < room; i++) ct(c, l, tl.get(i), PX, y + i * 19.5f, 13.5f, 0, SOFT, Paint.Align.LEFT, PW);
             if (!d.hint.isEmpty()) ct(c, l, d.hint, PX + PW, bottom - 18f, 13f, 1, GOLD, Paint.Align.RIGHT, 0f);
+        }
+    }
+
+    // ------------------------------------------------------------------ 求籤
+
+    /**
+     * 求籤：先選一間廟（依距離排序），再照廟裡的流程走——稟報、抽籤、擲筊確認、看籤。
+     * 左邊的籤筒、籤、筊杯是 3D 場景（[Qiuqian.Scene]，自己用 GL 畫）；文字照其他全頁的做法畫成兩層貼圖。
+     * 籤詩與解說是各廟的著作，不放在電視上：抽到籤就給那一支在廟方官網的 QR，用手機看。
+     */
+    static final class QiuqianScreen extends Full {
+        private static final float LX = 56f, LY = 116f, LW = 470f, RH = 46f, DX = 560f, DW = 344f;
+        private static final int ROWS = 8;
+        private static final String[] STEPS = {"稟報", "抽籤", "擲筊", "籤詩"};
+        private ArrayList<Qiuqian.Temple> temples = new ArrayList<>();
+        private final Qiuqian.Scene scene = new Qiuqian.Scene();
+        private boolean flow;
+        private int sel, top;
+        private static String lastName;
+        // 籤詩那一步的解讀：內文比畫面長，用上下鍵捲動
+        private static final float V0 = 172f, V1 = 496f, STEP = 96f;
+        private android.content.res.AssetManager am;
+        private org.json.JSONObject texts;
+        private float scroll;
+        private volatile float maxScroll = 1e6f;
+        // 只在背景執行緒用
+        private boolean[][] qr;
+        private String qrFor = "";
+
+        QiuqianScreen() {
+            scene.changed = this::all;
+        }
+
+        private static final class Snap {
+            ArrayList<Qiuqian.Temple> list;
+            Qiuqian.Temple t;
+            boolean flow;
+            int sel, top, phase, lot, holy, res;
+            org.json.JSONObject text;
+            float scroll;
+        }
+
+        @Override
+        void open(Launcher l) {
+            am = l.act.getAssets();
+            ArrayList<Qiuqian.Temple> list = Qiuqian.load(l.act.getAssets());
+            int ci = Weather.index(l.conf.city);
+            float[] at = Towns.find(ci, l.conf.town);
+            Qiuqian.sort(list, at != null ? at[0] : Weather.LAT[ci], at != null ? at[1] : Weather.LON[ci]);
+            temples = list;
+            flow = false;
+            sel = 0;
+            for (int i = 0; i < list.size(); i++) if (list.get(i).name.equals(lastName)) sel = i;      // 停在上次求的那一間
+            top = Math.max(0, Math.min(sel - 3, list.size() - ROWS));
+            all();
+        }
+
+        @Override
+        Object snap(Launcher l) {
+            Snap s = new Snap();
+            s.list = temples;
+            s.flow = flow;
+            s.sel = sel;
+            s.top = top;
+            s.t = flow ? scene.temple : sel < temples.size() ? temples.get(sel) : null;
+            s.phase = scene.phase;
+            s.lot = scene.lot;
+            s.holy = scene.holy;
+            s.res = scene.res;
+            if (!flow || scene.phase != Qiuqian.DONE) {
+                scroll = 0f;
+                maxScroll = 1e6f;
+            } else if (texts != null) s.text = texts.optJSONObject(String.valueOf(scene.lot));
+            s.scroll = scroll;
+            return s;
+        }
+
+        @Override
+        float[] detailRect() {
+            return new float[]{DX - 12f, 100f, 960f - DX - 30f, 400f};
+        }
+
+        @Override
+        int sels(Launcher l, float[][] out) {
+            if (flow || temples.isEmpty()) return 0;
+            set(out[0], LX, LY + (sel - top) * RH, LW, RH - 4f, 12f);
+            return 1;
+        }
+
+        @Override
+        boolean move(int dx, int dy) {
+            if (flow) {
+                if (dy != 0 && scene.phase == Qiuqian.DONE && texts != null) {          // 籤詩的解讀：上下捲動
+                    float to = Math.max(0f, Math.min(maxScroll, scroll + dy * STEP));
+                    if (to == scroll) return false;
+                    scroll = to;
+                    dirtyDetail = true;
+                }
+                return true;
+            }
+            if (dy == 0) return false;
+            int n = sel + dy;
+            if (n < 0 || n >= temples.size()) return false;
+            sel = n;
+            int t0 = top;
+            if (sel < top) top = sel;
+            if (sel >= top + ROWS) top = sel - ROWS + 1;
+            if (top != t0) dirtyBase = true;
+            dirtyDetail = true;
+            kickDir = dy;              // 右邊那間廟的資料：舊的滑出去、新的滑進來（跟新聞、藝文換則一樣）
+            kickH = false;
+            return true;
+        }
+
+        @Override
+        int slideLayer() {
+            return 1;
+        }
+
+        @Override
+        boolean selSlides(int i, boolean horiz) {
+            return false;              // 選取框自己移到下一列，不跟著右邊滑
+        }
+
+        @Override
+        void ok() {
+            if (flow) {
+                scene.next();
+                return;
+            }
+            if (sel >= temples.size()) return;
+            lastName = temples.get(sel).name;
+            scene.reset(temples.get(sel));
+            texts = Qiuqian.texts(am, temples.get(sel).textKey);
+            flow = true;
+            all();
+        }
+
+        /** 除錯用：打開時停在指定的廟。 */
+        static void dbgTemple(String name) {
+            if (name != null) lastName = name;
+        }
+
+        /** 除錯用：擲筊直接給聖筊（測試整個流程）。 */
+        void dbgHoly() {
+            if (flow) scene.nextHoly();
+        }
+
+        @Override
+        boolean back() {
+            if (!flow) return false;
+            if (scene.phase == Qiuqian.DONE) {          // 籤詩那一步按返回：同一間廟再求一支
+                scene.again();
+                return true;
+            }
+            flow = false;              // 流程中按返回：回去選廟
+            all();
+            return true;
+        }
+
+        @Override
+        void tap(Launcher l, float x, float y) {
+            if (flow) {
+                ok();
+                return;
+            }
+            if (x < LX || x > LX + LW || y < LY) return;
+            int i = top + (int) ((y - LY) / RH);
+            if (i >= temples.size() || i >= top + ROWS) return;
+            if (i == sel) ok();
+            else {
+                sel = i;
+                dirtyDetail = true;
+            }
+        }
+
+        @Override
+        void pre(GlassRenderer r, float dt, float u) {
+            if (flow) scene.update(r, dt, Math.round(480f * u), Math.round(356f * u));
+        }
+
+        @Override
+        void post(GlassRenderer r, float a, float ox, float oy, float u) {
+            if (flow) scene.draw(r, 38f * u + ox, 113f * u + oy, 480f * u, 356f * u, a);
+        }
+
+        private static String ruleText(Qiuqian.Temple t) {
+            return t.rule() + (t.ruleKnown ? "" : "（廟方未註明，依一般做法）");
+        }
+
+        @Override
+        void paint(Canvas c, Ctx l, Object snap, int layer) {
+            Snap s = (Snap) snap;
+            if (layer == 0) {
+                if (!s.flow) {
+                    ct(c, l, "求籤", LX + 8f, 38f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
+                    ct(c, l, "選一間廟　離你設定的地區近的排在前面", LX + 8f, 78f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f);
+                    box(c, l, LX + 8f, 98f, 52f, 2.6f, 1.3f, GOLD, false);
+                    for (int i = s.top; i < s.list.size() && i < s.top + ROWS; i++) {
+                        Qiuqian.Temple t = s.list.get(i);
+                        float y = LY + (i - s.top) * RH;
+                        float w = ct(c, l, t.name, LX + 16f, y + 5f, 16.5f, 1, WHITE, Paint.Align.LEFT, 230f);
+                        ct(c, l, t.deity, LX + 16f, y + 25f, 11.5f, 0, FAINT, Paint.Align.LEFT, 240f);
+                        ct(c, l, t.city, LX + LW - 16f, y + 5f, 13f, 0, SOFT, Paint.Align.RIGHT, 0f);
+                        ct(c, l, (t.km < 10f ? String.format(java.util.Locale.US, "%.1f", t.km) : String.valueOf(Math.round(t.km))) + " 公里　" + t.kind, LX + LW - 16f, y + 25f, 11.5f, 0, FAINT, Paint.Align.RIGHT, 0f);
+                    }
+                    if (s.list.size() > ROWS) ct(c, l, (s.sel + 1) + " / " + s.list.size(), LX + LW - 16f, LY + ROWS * RH + 2f, 11.5f, 0, DIM, Paint.Align.RIGHT, 0f);
+                    ct(c, l, "↑↓ 選廟　確定鍵開始　返回鍵回主畫面", LX + 8f, 504f, 12.5f, 0, DIM, Paint.Align.LEFT, 0f);
+                    return;
+                }
+                if (s.t == null) return;
+                float x = 201.6f;
+                float w = ct(c, l, "求籤・" + s.t.name, x, 36f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
+                int at = s.phase == Qiuqian.INTRO ? 0 : s.phase <= Qiuqian.DRAWN ? 1 : s.phase <= Qiuqian.TOSSED ? 2 : 3;
+                float sx = x + w + 32f;
+                for (int i = 0; i < STEPS.length; i++)
+                    sx += ct(c, l, STEPS[i], sx, 44f, 16f, 0, i == at ? WHITE : i < at ? FAINT : 0x57FFFFFF, Paint.Align.LEFT, 0f) + 25f;
+                ct(c, l, s.t.deity + "　" + s.t.kind + "　" + ruleText(s.t), x, 75f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f);
+                box(c, l, x, 95f, w, 2.6f, 1.3f, GOLD, false);
+                String hint = s.phase == Qiuqian.INTRO ? "確定鍵　抽籤" : s.phase == Qiuqian.DRAWN ? "確定鍵　擲筊"
+                        : s.phase == Qiuqian.TOSSED ? (s.res != Qiuqian.HOLY ? "確定鍵　重新抽籤" : s.holy >= s.t.need ? "" : "確定鍵　再擲一次")
+                        : s.phase == Qiuqian.DONE ? (s.text != null ? "↑↓ 捲動" : "") : "";
+                ct(c, l, hint, 59.5f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
+                ct(c, l, s.phase == Qiuqian.DONE ? "返回鍵　再求一支" : "返回鍵回選廟", s.phase == Qiuqian.DONE ? 130f : 316.8f, 502f, 12f, 0, s.phase == Qiuqian.DONE ? FAINT : DIM, Paint.Align.LEFT, 0f);
+                if (s.phase >= Qiuqian.DRAWN) {         // 抽到籤就給 QR（有人會拿家裡真的筊杯來擲）：固定在場景右上角的空位，右邊整欄留給文字
+                    code(c, l, s.t.url(s.lot), 410f, 114f, 100f);
+                    ct(c, l, "廟方原文", 460f, 218f, 11.5f, 0, FAINT, Paint.Align.CENTER, 0f);
+                }
+                return;
+            }
+            if (s.t == null) return;
+            Qiuqian.Temple t = s.t;
+            if (!s.flow) {                  // 選廟：右邊是這間廟的資料
+                ct(c, l, t.name, DX, 116f, 22f, 1, WHITE, Paint.Align.LEFT, DW);
+                String[][] rows = {{"主祀", t.deity}, {"所在地", t.city}, {"籤", t.kind + "・" + t.total() + " 支" + (t.zero != null ? "（含" + t.zero + "）" : "")},
+                        {"擲筊", ruleText(t)}, {"官網", android.net.Uri.parse(t.home).getHost()}};
+                float y = 160f;
+                for (String[] r : rows) {
+                    ct(c, l, r[0], DX, y, 12.5f, 0, GOLD, Paint.Align.LEFT, 0f);
+                    ct(c, l, r[1], DX + 58f, y - 1.5f, 14f, 0, SOFT, Paint.Align.LEFT, DW - 58f);
+                    y += 30f;
+                }
+                String[] note = t.textKey != null
+                        ? new String[]{"抽籤和擲筊在電視上進行；", "擲出聖筊後會列出籤詩和一份 AI 寫的解讀。", "廟方的解籤請用手機掃 QR 看官網原文。"}
+                        : new String[]{"抽籤和擲筊在電視上進行；", "抽到的籤詩與解說請用手機掃 QR，", "會直接打開廟方官網那一支籤的頁面。"};
+                y += 14f;
+                for (String n : note) {
+                    ct(c, l, n, DX, y, 12.5f, 0, FAINT, Paint.Align.LEFT, DW);
+                    y += 21f;
+                }
+                return;
+            }
+            String gz = t.ganzhi(s.lot), name = t.lotName(s.lot) + (gz.isEmpty() ? "" : "　" + gz), m = "", g = "", sub = "";
+            int need = t.need;
+            switch (s.phase) {
+                case Qiuqian.INTRO:
+                    m = "向神明稟報";
+                    g = "心裡默念";
+                    sub = "姓名、生日、住址，\n以及想請示的一件事。\n一次只問一件事。";
+                    break;
+                case Qiuqian.SHAKE:
+                    m = "搖籤";
+                    g = "整把提起來，鬆手甩回筒裡";
+                    sub = "最後留在最上面、沒有滑回去的那一支，\n就是抽到的籤。";
+                    break;
+                case Qiuqian.DRAWN:
+                    m = name;
+                    g = "擲筊請示是不是這一支";
+                    sub = (need == 1 ? "擲出聖筊才算數；\n出現笑筊或陰筊，就重新抽籤。" : "要連續三個聖筊才算數；\n中間出現笑筊或陰筊，就重新抽籤。") + "\n\n用自己的筊杯擲也可以：\n這一支籤的 QR 已經在左邊。";
+                    break;
+                case Qiuqian.TOSS:
+                    m = name;
+                    g = "擲筊中";
+                    break;
+                case Qiuqian.TOSSED:
+                    boolean ok = s.res == Qiuqian.HOLY;
+                    m = ok ? "聖筊" : s.res == Qiuqian.LAUGH ? "笑筊" : "陰筊";
+                    g = ok ? (need == 1 ? "一平一凸" : "一平一凸・第 " + s.holy + " 個聖筊") : s.res == Qiuqian.LAUGH ? "兩個都是平面朝上" : "兩個都是凸面朝上";
+                    sub = ok ? (s.holy >= need ? (need == 1 ? "聖筊，就是這一支。" : "連續三個聖筊，就是這一支。") : "還要 " + (need - s.holy) + " 個聖筊。")
+                            : s.res == Qiuqian.LAUGH ? "神明笑而不答：可能問得不夠清楚，\n或是時機未到。重新抽一支。" : "不是這一支。重新抽一支。";
+                    break;
+                default:
+                    m = name;
+                    g = t.name + "・" + t.kind;
+                    sub = "籤詩與廟方的解說，請用手機掃左邊的 QR，\n會直接打開官網這一支籤的頁面。";
+            }
+            float x = 552f, y = 118f;
+            if (s.phase == Qiuqian.DONE && s.text != null) {
+                reading(c, l, s, name, x);
+                return;
+            }
+            ct(c, l, m, x, y, 25f, 1, WHITE, Paint.Align.LEFT, 345f);
+            ct(c, l, g, x, y + 42f, 12.5f, 0, GOLD, Paint.Align.LEFT, 345f);
+            String[] lines = sub.split("\n");
+            for (int i = 0; i < lines.length; i++) ct(c, l, lines[i], x, y + 66f + i * 23.5f, 13.6f, 0, 0xD1FFFFFF, Paint.Align.LEFT, 345f);
+            if (s.phase >= Qiuqian.DRAWN && s.phase != Qiuqian.DONE) {
+                float cx = x + ct(c, l, "聖筊", x, 378f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f) + 8f;
+                for (int i = 0; i < need; i++) {
+                    box(c, l, cx + i * 17f, 380.5f, 10f, 10f, 5f, i < s.holy ? GOLD : 0xCCFFD99A, i >= s.holy);
+                }
+            }
+        }
+
+        /** 籤詩那一步、有自寫解讀的廟：籤詩本文、說明這是 AI 寫的、然後一節一節的解讀，可以上下捲。 */
+        private void reading(Canvas c, Ctx l, Snap s, String name, float x) {
+            float u = l.u, w = 352f;
+            org.json.JSONObject o = s.text;
+            String gua = o.optString("g", "");
+            float tw = ct(c, l, name, x, 112f, 25f, 1, WHITE, Paint.Align.LEFT, 345f);
+            if (!gua.isEmpty() && !name.contains(gua)) ct(c, l, gua, x + tw + 12f, 123f, 14f, 0, GOLD, Paint.Align.LEFT, 0f);
+            ct(c, l, s.t.name + "・" + s.t.kind, x, 149f, 12f, 0, FAINT, Paint.Align.LEFT, 345f);
+            c.save();
+            c.clipRect(0f, V0 * u, 960f * u, V1 * u);
+            float max = maxScroll, sc = Math.min(s.scroll, max), y = V0 + 10f - sc;
+            org.json.JSONArray p = o.optJSONArray("p");
+            if (p != null)
+                for (int i = 0; i < p.length(); i += 2) {
+                    ct(c, l, p.optString(i) + "　" + p.optString(i + 1), x, y, 20f, 1, WHITE, Paint.Align.LEFT, 0f);
+                    y += 33f;
+                }
+            boolean has = p != null && p.length() > 0;          // 少數幾支的本文沒有核對完，不顯示，請看廟方原文
+            if (has) y += 8f;
+            y += NewsScreen.wrap(c, l, has ? "以下是 AI 依這四句籤詩寫的解讀，不是廟方的解籤。廟方的原文請掃左邊的 QR。"
+                    : "這一支的籤詩本文請掃左邊的 QR 看廟方原文。以下是 AI 依籤詩寫的解讀，不是廟方的解籤。", x, y, 11.5f, 0, FAINT, w, 4, 18f) * 18f + 8f;
+            box(c, l, x, y, w, 1f, 0.5f, 0x33FFFFFF, false);
+            y += 16f;
+            org.json.JSONArray ss = o.optJSONArray("s");
+            if (ss != null)
+                for (int i = 0; i < ss.length(); i++) {
+                    org.json.JSONArray e = ss.optJSONArray(i);
+                    if (e == null) continue;
+                    ct(c, l, e.optString(0), x, y, 13f, 1, GOLD, Paint.Align.LEFT, 0f);
+                    y += 23f;
+                    y += NewsScreen.wrap(c, l, e.optString(1), x, y, 15f, 0, 0xE6FFFFFF, w, 40, 25f) * 25f + 18f;
+                }
+            y += 8f;
+            box(c, l, x, y, w, 1f, 0.5f, 0x33FFFFFF, false);
+            y += 14f;
+            y += NewsScreen.wrap(c, l, "想知道廟方怎麼解這支籤，請掃左邊的 QR 到官網看原文。", x, y, 11.5f, 0, FAINT, w, 3, 18f) * 18f;
+            y += 70f;                          // 捲到底時最後一行停在畫面中間偏上，不會貼著下緣
+            float total = y + sc - V0, view = V1 - V0;
+            maxScroll = Math.max(0f, (float) Math.ceil((total - view) / STEP) * STEP);
+            c.restore();
+            // 上下緣淡出：還有內容沒看到的那一邊才淡
+            Paint fp = new Paint();
+            fp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OUT));
+            float fh = 22f * u;
+            if (sc > 0.5f) {
+                fp.setShader(new android.graphics.LinearGradient(0, V0 * u, 0, V0 * u + fh, 0xFF000000, 0, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, V0 * u, 960f * u, V0 * u + fh, fp);
+            }
+            if (sc < maxScroll - 0.5f) {
+                fp.setShader(new android.graphics.LinearGradient(0, V1 * u - fh, 0, V1 * u, 0, 0xFF000000, android.graphics.Shader.TileMode.CLAMP));
+                c.drawRect(0, V1 * u - fh, 960f * u, V1 * u, fp);
+            }
+            if (total > view) {                // 右緣的位置條
+                float th = Math.max(24f, view * view / total), ty = V0 + (view - th) * (maxScroll <= 0f ? 0f : sc / maxScroll);
+                box(c, l, x + w + 10f, V0, 2.5f, view, 1.2f, 0x1FFFFFFF, false);
+                box(c, l, x + w + 10f, ty, 2.5f, th, 1.2f, 0xB3FFD99A, false);
+            }
+        }
+
+        /** 這一支籤在廟方官網的 QR code。 */
+        private void code(Canvas c, Ctx l, String link, float x, float y, float size) {
+            if (!link.equals(qrFor)) {
+                qrFor = link;
+                qr = link.isEmpty() ? null : Qr.encode(link);
+            }
+            if (qr == null) return;
+            float u = l.u, pad = size * 0.075f;
+            box(c, l, x, y, size, size, size * 0.11f, 0xF7FFFFFF, false);
+            int nq = qr.length;
+            int cell = Math.max(1, (int) Math.floor((size - pad * 2f) * u / nq));
+            float ox = Math.round((x + size * 0.5f) * u - cell * nq * 0.5f), oy = Math.round((y + size * 0.5f) * u - cell * nq * 0.5f);
+            PB.setShader(null);
+            PB.setStyle(Paint.Style.FILL);
+            PB.setAntiAlias(false);
+            PB.setColor(0xFF15161A);
+            for (int j = 0; j < nq; j++)
+                for (int i = 0; i < nq; i++)
+                    if (qr[j][i]) c.drawRect(ox + i * cell, oy + j * cell, ox + (i + 1) * cell, oy + (j + 1) * cell, PB);
+            PB.setAntiAlias(true);
         }
     }
 }

@@ -571,6 +571,7 @@ final class Launcher {
     Screens.Full full;
     final Screens.WeatherScreen wxScreen = new Screens.WeatherScreen();
     final Screens.CalendarScreen calScreen = new Screens.CalendarScreen();
+    final Screens.QiuqianScreen qqScreen = new Screens.QiuqianScreen();
     final Screens.NewsScreen newsScreen = new Screens.NewsScreen();
     final Screens.ArtsScreen artsScreen = new Screens.ArtsScreen();
     final Screens.PanelScreen panelScreen = new Screens.PanelScreen();
@@ -1477,7 +1478,7 @@ final class Launcher {
             else if (topSel == 1) openFull(wxScreen);
             else if (topSel == 2) act.openSettings(android.provider.Settings.ACTION_WIFI_SETTINGS);
             else if (topSel == 3) open(pages.root());
-            else if (topSel == 4) rocket();
+            else if (topSel == 4) openFull(qqScreen);
             else if (topSel == 5) {                  // 輪播列：進新聞頁，停在正在播的那一則
                 News.Item t = tickCur;
                 openFull(newsScreen);
@@ -2145,27 +2146,23 @@ final class Launcher {
                 Canvas rc = new Canvas(rb);
                 Paint rp = new Paint(Paint.ANTI_ALIAS_FLAG);
                 rp.setColor(0xFFFFFFFF);
-                rc.rotate(45f, rn * 0.5f, rn * 0.5f);
+                // 擲筊：兩個實心的新月形筊杯，弧背朝外、像一對括號
                 float rm = rn * 0.5f, k = u;
-                android.graphics.Path ph = new android.graphics.Path();       // 機身：上尖下平
-                ph.moveTo(rm, rm - 11f * k);
-                ph.cubicTo(rm + 6f * k, rm - 5f * k, rm + 5f * k, rm + 2f * k, rm + 4f * k, rm + 6f * k);
-                ph.lineTo(rm - 4f * k, rm + 6f * k);
-                ph.cubicTo(rm - 5f * k, rm + 2f * k, rm - 6f * k, rm - 5f * k, rm, rm - 11f * k);
-                rc.drawPath(ph, rp);
-                ph.reset();                                                     // 兩片尾翼
-                ph.moveTo(rm - 4.5f * k, rm + 1f * k);
-                ph.lineTo(rm - 8.5f * k, rm + 8f * k);
-                ph.lineTo(rm - 4f * k, rm + 6f * k);
-                ph.moveTo(rm + 4.5f * k, rm + 1f * k);
-                ph.lineTo(rm + 8.5f * k, rm + 8f * k);
-                ph.lineTo(rm + 4f * k, rm + 6f * k);
-                rc.drawPath(ph, rp);
-                rp.setStrokeWidth(2.2f * k);                                    // 尾焰
-                rp.setStrokeCap(Paint.Cap.ROUND);
-                rc.drawLine(rm, rm + 8.5f * k, rm, rm + 11.5f * k, rp);
-                rp.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
-                rc.drawCircle(rm, rm - 3f * k, 2.2f * k, rp);                     // 窗
+                for (int i = 0; i < 2; i++) {
+                    rc.save();
+                    rc.translate(rm + (i == 0 ? 6.2f : -6.2f) * k, rm + (i == 0 ? -1.5f : 1.5f) * k);
+                    rc.rotate(i == 0 ? -12f : 168f);
+                    android.graphics.Path ph = new android.graphics.Path();
+                    ph.moveTo(-1.6f * k, -9.5f * k);
+                    ph.cubicTo(6.4f * k, -7.5f * k, 6.4f * k, 7.5f * k, -1.6f * k, 9.5f * k);
+                    ph.lineTo(-3.2f * k, 8.6f * k);
+                    ph.cubicTo(-0.6f * k, 3.5f * k, -0.6f * k, -3.5f * k, -3.2f * k, -8.6f * k);
+                    ph.close();
+                    rp.setStyle(Paint.Style.FILL);
+                    rp.setXfermode(null);
+                    rc.drawPath(ph, rp);
+                    rc.restore();
+                }
                 rocketTex = r.tex(rb);
                 rb.recycle();
             }

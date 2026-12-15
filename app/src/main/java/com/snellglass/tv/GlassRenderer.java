@@ -1290,6 +1290,11 @@ final class GlassRenderer implements GLSurfaceView.Renderer {
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
     }
 
+    /** 外面的程式自己用過別的著色器、動過頂點屬性之後呼叫：下一次貼圖會把狀態重新設好。 */
+    void unbind() {
+        bound = 0;
+    }
+
     void sprite(Tex t, float x, float y, float w, float h, float a) {
         sprite(t, x, y, w, h, 1f, 1f, 1f, a);
     }

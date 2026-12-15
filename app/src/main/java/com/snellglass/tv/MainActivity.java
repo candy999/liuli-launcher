@@ -214,6 +214,11 @@ public class MainActivity extends Activity {
                 ui.enterMinimal();
             } else if ("appmenu".equals(what) || "move".equals(what)) {
                 ui.dbgAppMenu("move".equals(what));
+            } else if ("qiuqian".equals(what)) {        // 除錯：打開求籤頁
+                Screens.QiuqianScreen.dbgTemple(in.getStringExtra("temple"));
+                ui.openFull(ui.qqScreen);
+            } else if ("qqholy".equals(what)) {         // 除錯：求籤的下一步；擲筊的話一定給聖筊
+                ui.qqScreen.dbgHoly();
             } else if ("rocket".equals(what)) {         // 除錯：清理結果卡（不真的清）
                 ui.dbgResult();
             } else if ("sysapps".equals(what)) {        // 除錯：打開抽屜並展開系統應用，焦點停在最後一格（不經按鍵，免得誤開 App）
