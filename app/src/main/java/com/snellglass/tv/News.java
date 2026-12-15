@@ -581,7 +581,7 @@ final class News {
         return n == 0 ? "" : sb.toString();
     }
 
-    /** RSS 附的內文：content:encoded／description／summary／content，去掉 HTML 標籤，段落留換行；最多 3000 字。 */
+    /** RSS 附的內文：content:encoded／description／summary／content，去掉 HTML 標籤，段落留換行；最多 TEXT 個字。 */
     private static String body(Src s, String it, String title) {
         String raw = tag(it, "content:encoded");
         if (raw.isEmpty()) raw = tag(it, "description");
@@ -602,9 +602,9 @@ final class News {
             if (ln.isEmpty()) continue;
             if (sb.length() > 0) sb.append('\n');
             sb.append(ln);
-            if (sb.length() > 3000) break;
+            if (sb.length() > TEXT) break;
         }
-        String out = sb.length() > 3000 ? sb.substring(0, 3000) + "…" : sb.toString();
+        String out = sb.length() > TEXT ? sb.substring(0, TEXT) + "…" : sb.toString();
         return s.simp && s2t ? Zh.s2t(out) : out;
     }
 
@@ -771,7 +771,13 @@ final class News {
 
     /** 內文類的欄位：一則裡這幾個欄位各自最多留 FIELD 個字，超過的跳過不留。 */
     private static final String[] HEAVY = {"description", "content:encoded", "summary", "content"};
-    private static final int FIELD = 30_000, KEEP = 400_000, READ = 8_000_000;
+    private static final int FIELD = 12_000, KEEP = 400_000, READ = 8_000_000;
+    /**
+     * 摘要最多留幾個字。新聞頁右邊那一塊在 149 上實際量過（標題一行、沒有圖、沒有時間作者，字最多的情況）：
+     * 中文 371 字、英文 841、越南文 805、泰文 842、緬甸文 778、寮文 923、印地文 920、高棉文 1059；整篇都是最窄的字母（il.）是 1573。
+     * 所以留 1600 就一定排得滿。原始內容夾著標籤，要湊出 1600 字，絕大多數來源讀一萬二千字以內就夠（FIELD）。
+     */
+    private static final int TEXT = 1600;
 
     /**
      * 邊讀邊瘦身：內文欄位讀滿 FIELD 個字就不再留，一直跳到那個欄位的結束標籤再接著留——後面的日期、分類、配圖和下一則都還讀得到。
