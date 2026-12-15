@@ -3446,9 +3446,10 @@ final class Screens {
             int ci = Weather.index(l.conf.city);
             float[] at = Towns.find(ci, l.conf.town);
             Qiuqian.sort(list, at != null ? at[0] : Weather.LAT[ci], at != null ? at[1] : Weather.LON[ci]);
+            list.add(0, Qiuqian.Temple.tossOnly());      // 最前面：純擲筊（不抽籤）
             temples = list;
             flow = false;
-            sel = 0;
+            sel = list.size() > 1 ? 1 : 0;              // 預設停在最近的那一間廟，純擲筊在它上面
             for (int i = 0; i < list.size(); i++) if (list.get(i).name.equals(lastName)) sel = i;      // 停在上次求的那一間
             top = Math.max(0, Math.min(sel - 3, list.size() - ROWS));
             all();
@@ -3600,6 +3601,7 @@ final class Screens {
                         float y = LY + (i - s.top) * RH;
                         float w = ct(c, l, t.name, LX + 16f, y + 5f, 16.5f, 1, WHITE, Paint.Align.LEFT, 230f);
                         ct(c, l, t.deity, LX + 16f, y + 25f, 11.5f, 0, FAINT, Paint.Align.LEFT, 240f);
+                        if (t.tossOnly) continue;
                         ct(c, l, t.city, LX + LW - 16f, y + 5f, 13f, 0, SOFT, Paint.Align.RIGHT, 0f);
                         ct(c, l, (t.km < 10f ? String.format(java.util.Locale.US, "%.1f", t.km) : String.valueOf(Math.round(t.km))) + " 公里　" + t.kind, LX + LW - 16f, y + 25f, 11.5f, 0, FAINT, Paint.Align.RIGHT, 0f);
                     }
@@ -3609,6 +3611,14 @@ final class Screens {
                 }
                 if (s.t == null) return;
                 float x = 201.6f;
+                if (s.t.tossOnly) {              // 純擲筊：沒有步驟列、沒有 QR
+                    float w0 = ct(c, l, "擲筊", x, 36f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
+                    ct(c, l, "不抽籤，只擲筊問事　一次問一件事", x, 75f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f);
+                    box(c, l, x, 95f, w0, 2.6f, 1.3f, GOLD, false);
+                    ct(c, l, s.phase == Qiuqian.INTRO ? "確定鍵　擲筊" : s.phase == Qiuqian.TOSSED ? "確定鍵　再擲一次" : "", 59.5f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
+                    ct(c, l, "返回鍵回選廟", 316.8f, 502f, 12f, 0, DIM, Paint.Align.LEFT, 0f);
+                    return;
+                }
                 float w = ct(c, l, "求籤・" + s.t.name, x, 36f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
                 int at = s.phase == Qiuqian.INTRO ? 0 : s.phase <= Qiuqian.DRAWN ? 1 : s.phase <= Qiuqian.TOSSED ? 2 : 3;
                 float sx = x + w + 32f;
@@ -3623,12 +3633,16 @@ final class Screens {
                 ct(c, l, s.phase == Qiuqian.DONE ? "返回鍵　再求一支" : "返回鍵回選廟", s.phase == Qiuqian.DONE ? 130f : 316.8f, 502f, 12f, 0, s.phase == Qiuqian.DONE ? FAINT : DIM, Paint.Align.LEFT, 0f);
                 if (s.phase >= Qiuqian.DRAWN) {         // 抽到籤就給 QR（有人會拿家裡真的筊杯來擲）：固定在場景右上角的空位，右邊整欄留給文字
                     code(c, l, s.t.url(s.lot), 410f, 114f, 100f);
-                    ct(c, l, "廟方原文", 460f, 218f, 11.5f, 0, FAINT, Paint.Align.CENTER, 0f);
+                    ct(c, l, s.t.listOnly() ? "廟方原文・請點" + s.t.lotName(s.lot) : "廟方原文", 460f, 218f, 11.5f, 0, FAINT, Paint.Align.CENTER, 0f);      // 官網把整套籤放在同一頁的：提醒掃了以後要自己點
                 }
                 return;
             }
             if (s.t == null) return;
             Qiuqian.Temple t = s.t;
+            if (t.tossOnly) {
+                toss(c, l, s);
+                return;
+            }
             if (!s.flow) {                  // 選廟：右邊是這間廟的資料
                 ct(c, l, t.name, DX, 116f, 22f, 1, WHITE, Paint.Align.LEFT, DW);
                 String[][] rows = {{"主祀", t.deity}, {"所在地", t.city}, {"籤", t.kind + "・" + t.total() + " 支" + (t.zero != null ? "（含" + t.zero + "）" : "")},
@@ -3698,6 +3712,39 @@ final class Screens {
                     box(c, l, cx + i * 17f, 380.5f, 10f, 10f, 5f, i < s.holy ? GOLD : 0xCCFFD99A, i >= s.holy);
                 }
             }
+        }
+
+        /** 純擲筊：選單右邊的說明，以及擲的時候右邊的結果。 */
+        private void toss(Canvas c, Ctx l, Snap s) {
+            if (!s.flow) {
+                ct(c, l, "純擲筊", DX, 116f, 22f, 1, WHITE, Paint.Align.LEFT, DW);
+                String[] note = {"不抽籤，直接擲筊請示。", "", "心裡默念姓名、生日、住址，", "以及想請示的一件事；", "問題要能用「可以／不可以」回答。", "",
+                        "聖筊（一平一凸）　神明同意", "笑筊（兩個平面朝上）　笑而不答", "陰筊（兩個凸面朝上）　不同意"};
+                float y = 160f;
+                for (String n : note) {
+                    ct(c, l, n, DX, y, 12.5f, 0, n.startsWith("聖筊") || n.startsWith("笑筊") || n.startsWith("陰筊") ? SOFT : FAINT, Paint.Align.LEFT, DW);
+                    y += n.isEmpty() ? 10f : 21f;
+                }
+                return;
+            }
+            String m, g = "", sub = "";
+            if (s.phase == Qiuqian.TOSS) m = "擲筊中";
+            else if (s.phase == Qiuqian.TOSSED) {
+                boolean ok = s.res == Qiuqian.HOLY;
+                m = ok ? "聖筊" : s.res == Qiuqian.LAUGH ? "笑筊" : "陰筊";
+                g = ok ? "一平一凸" : s.res == Qiuqian.LAUGH ? "兩個都是平面朝上" : "兩個都是凸面朝上";
+                sub = ok ? "神明同意。" : s.res == Qiuqian.LAUGH ? "神明笑而不答：可能問得不夠清楚，\n或是時機未到。可以換個問法再擲。" : "神明不同意，或是時候未到。";
+            } else {
+                m = "向神明稟報";
+                g = "心裡默念";
+                sub = "姓名、生日、住址，\n以及想請示的一件事。\n問題要能用「可以／不可以」回答。";
+            }
+            float x = 552f, y = 118f;
+            ct(c, l, m, x, y, 25f, 1, WHITE, Paint.Align.LEFT, 345f);
+            ct(c, l, g, x, y + 42f, 12.5f, 0, GOLD, Paint.Align.LEFT, 345f);
+            String[] lines = sub.split("\n");
+            for (int i = 0; i < lines.length; i++) ct(c, l, lines[i], x, y + 66f + i * 23.5f, 13.6f, 0, 0xD1FFFFFF, Paint.Align.LEFT, 345f);
+            if (s.phase != Qiuqian.INTRO && s.holy > 0) ct(c, l, "連續聖筊　" + s.holy + " 個", x, 378f, 12.5f, 0, GOLD, Paint.Align.LEFT, 0f);
         }
 
         /** 籤詩那一步、有自寫解讀的廟：籤詩本文、說明這是 AI 寫的、然後一節一節的解讀，可以上下捲。 */

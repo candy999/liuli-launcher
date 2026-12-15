@@ -39,6 +39,20 @@ final class Qiuqian {
         float lat, lon, km;
         int first, max, need;
         boolean ganzhi, ruleKnown;
+        /** 純擲筊：不抽籤、不屬於哪一間廟，只擲筊問事。 */
+        boolean tossOnly;
+
+        static Temple tossOnly() {
+            Temple t = new Temple();
+            t.tossOnly = true;
+            t.name = "純擲筊";
+            t.deity = "不抽籤，只擲筊問事";
+            t.city = t.kind = t.home = t.pattern = "";
+            t.need = 1;
+            t.first = 1;
+            t.ruleKnown = true;
+            return t;
+        }
 
         /** 一共幾支（含籤王）。 */
         int total() {
@@ -49,6 +63,11 @@ final class Qiuqian {
         String url(int n) {
             if (suf != null) return n - first >= 0 && n - first < suf.length ? prefix + suf[n - first] : home;
             return pattern.replace("{N}", String.valueOf(n));
+        }
+
+        /** 官網把整套籤放在同一頁（網址裡沒有籤號）：QR 只能連到那一頁，要自己點籤號。 */
+        boolean listOnly() {
+            return suf == null && pattern != null && !pattern.contains("{N}");
         }
 
         String lotName(int n) {
@@ -887,6 +906,11 @@ final class Qiuqian {
             jyaw[1] = 4.55f;
             jflat[0] = false;
             jflat[1] = true;
+            if (tp != null && tp.tossOnly) {          // 純擲筊：籤筒收起來，筊杯擺在托盤中間
+                jx[0] = -0.45f;
+                jx[1] = 0.45f;
+                jz[0] = jz[1] = 1.5f;
+            }
             dirty = true;
             hiDone = false;
         }
@@ -895,8 +919,13 @@ final class Qiuqian {
             return baked != null && epoch >= 0 && target[1].id != 0;
         }
 
+        /** 籤是不是在筒裡（純擲筊的時候一直在筒裡）。 */
+        private boolean stickIn(int p) {
+            return p == INTRO || p == SHAKE || (temple != null && temple.tossOnly);
+        }
+
         private void go(int p) {
-            boolean inNew = p == INTRO || p == SHAKE, inOld = phase == INTRO || phase == SHAKE;
+            boolean inNew = stickIn(p), inOld = stickIn(phase);
             ret = inNew && !inOld;          // 籤原本在桌上、現在要回筒裡：先插回去再繼續
             System.arraycopy(pickM, 0, pickPrev, 0, 16);
             for (int i = 0; i < 2; i++) System.arraycopy(jM[i], 0, jPrev[i], 0, 16);
@@ -926,7 +955,7 @@ final class Qiuqian {
             launched = false;
             for (int i = 0; i < 2; i++) {
                 bdone[i] = false;
-                bx[i] = 1.3f + (i == 1 ? 0.4f : -0.4f);
+                bx[i] = (temple.tossOnly ? 0f : 1.3f) + (i == 1 ? 0.4f : -0.4f);
                 by[i] = 1.5f;
                 bz[i] = 1.7f;
                 byaw[i] = jyaw[i];
@@ -940,6 +969,10 @@ final class Qiuqian {
             launched = true;
             for (int i = 0; i < 2; i++) {
                 float ex = 1.3f + (i == 1 ? 1f : -1f) * (0.42f + rnd.nextFloat() * 0.3f), ez = 0.3f + rnd.nextFloat() * 1.3f;
+                if (temple.tossOnly) {              // 純擲筊：整個托盤都可以落
+                    ex = (i == 1 ? 1f : -1f) * (0.45f + rnd.nextFloat() * 1.15f);
+                    ez = -1.0f + rnd.nextFloat() * 2.5f;
+                }
                 bvy[i] = 5.4f + rnd.nextFloat() * 0.9f;
                 bvx[i] = (ex - bx[i]) / 0.9f;
                 bvz[i] = (ez - bz[i]) / 0.9f;
@@ -990,8 +1023,10 @@ final class Qiuqian {
                     bz[i] += bvz[i] * h;
                     bphi[i] += bw[i] * h;
                     byaw[i] += bwyaw[i] * h;
-                    if (bx[i] < 0.75f && bvx[i] < 0f || bx[i] > 1.95f && bvx[i] > 0f) bvx[i] = -bvx[i] * 0.5f;      // 不滾出托盤、不撞到籤和籤筒
-                    if (bz[i] < -0.5f && bvz[i] < 0f || bz[i] > 2.1f && bvz[i] > 0f) bvz[i] = -bvz[i] * 0.5f;
+                    boolean wide = temple.tossOnly;          // 純擲筊沒有籤筒：整個托盤都是範圍
+                    float xa = wide ? -2.0f : 0.75f, xb = wide ? 2.0f : 1.95f, za = wide ? -1.5f : -0.5f, zb = wide ? 2.2f : 2.1f;
+                    if (bx[i] < xa && bvx[i] < 0f || bx[i] > xb && bvx[i] > 0f) bvx[i] = -bvx[i] * 0.5f;      // 不滾出托盤、不撞到籤和籤筒
+                    if (bz[i] < za && bvz[i] < 0f || bz[i] > zb && bvz[i] > 0f) bvz[i] = -bvz[i] * 0.5f;
                     float lo = edge(bphi[i]);
                     if (by[i] <= lo && bvy[i] < 0f) {          // 碰到桌面：彈起來，速度和轉速都掉一截
                         by[i] = lo;
@@ -1015,6 +1050,11 @@ final class Qiuqian {
         /** 確定鍵：往下一步。回傳 false＝現在正在動（搖籤、筊還沒落地），不收。 */
         boolean next() {
             if (temple == null) return false;
+            if (temple.tossOnly) {          // 純擲筊：一直擲，不抽籤也不進籤詩
+                if (phase == TOSS) return flick();
+                newToss(false);
+                return true;
+            }
             if (phase == INTRO) draw1();
             else if (phase == DRAWN) newToss(false);
             else if (phase == TOSSED) {
@@ -1035,6 +1075,10 @@ final class Qiuqian {
 
         /** 除錯：下一次擲筊一定是聖筊。 */
         boolean nextHoly() {
+            if (temple != null && temple.tossOnly && phase != TOSS) {
+                newToss(true);
+                return true;
+            }
             if (phase == DRAWN || (phase == TOSSED && res == HOLY && holy < temple.need)) {
                 newToss(true);
                 return true;
@@ -1092,7 +1136,7 @@ final class Qiuqian {
             trans(table, 0.05f, 0.03f, 2.45f);
             rotX(table, -1.5708f);
             float ext = 0f;
-            boolean inTube = phase == INTRO || shaking;
+            boolean inTube = stickIn(phase);
             if (inTube) {
                 if (ret && t < RET && pickHas) {
                     float k = t / RET;
@@ -1441,7 +1485,7 @@ final class Qiuqian {
             boolean full = p == prog;
             int uM = p.u("uM"), uExt = p.u("uExt");
             GLES20.glUniform3f(uExt, 0f, 0f, 1f);
-            if (what != JIAO_ONLY) others(p, full, uM, uExt);
+            if (what != JIAO_ONLY && !temple.tossOnly) others(p, full, uM, uExt);      // 純擲筊：籤筒和籤都收起來
             if (what == NO_JIAO) return;
             // 筊杯
             if (full) {
@@ -1494,7 +1538,7 @@ final class Qiuqian {
                 GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vn[full ? 6 : 7]);
             }
             // 抽到的那支
-            boolean inside = phase == INTRO || phase == SHAKE;
+            boolean inside = stickIn(phase);
             if (full) {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId[pickReady ? 1 : 0]);
                 GLES20.glUniform3f(uTintL, 1f, 1f, 1f);
@@ -1516,7 +1560,7 @@ final class Qiuqian {
             if (temple == null) return;
             t += dt;
             if (phase == SHAKE && t > SHAKE_T + (ret ? RET : 0f)) go(DRAWN);
-            else if (phase == TOSSED && res == HOLY && holy >= temple.need && t > 1.6f) go(DONE);      // 聖筊湊齊：停一下讓人看清楚，自己進籤詩
+            else if (phase == TOSSED && !temple.tossOnly && res == HOLY && holy >= temple.need && t > 1.6f) go(DONE);      // 聖筊湊齊：停一下讓人看清楚，自己進籤詩
             else if (phase == TOSS) {
                 if (!launched && t >= LIFT) launch();
                 if (launched) physics(Math.min(dt, 0.05f));
@@ -1532,6 +1576,7 @@ final class Qiuqian {
                     }
                     res = a != b ? HOLY : a ? LAUGH : YIN;
                     if (res == HOLY) holy++;
+                    else if (temple.tossOnly) holy = 0;          // 純擲筊：算連續幾個聖筊
                     go(TOSSED);
                 }
             }
