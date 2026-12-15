@@ -139,7 +139,7 @@ final class News {
             new Src("焦點事件", "台灣", "獨立媒體・小額捐款・勞工與社運", "https://eventsinfocus.org/feed", false),
             new Src("疾管署", "台灣", "政府機關・公共衛生", "https://www.cdc.gov.tw/RSS/RssXml/Hh094B49-DRwe2RR4eFfrQ?type=1", false),
             new Src("明報", "香港", "商業報紙", "https://news.mingpao.com/rss/pns/s00001.xml", false),
-            new Src("獨立媒體", "香港", "公民媒體・捐款", "https://www.inmediahk.net/rss.xml", false),
+            new Src("獨立媒體", "香港", "獨立網媒・捐款", "https://www.inmediahk.net/rss.xml", false),
             // 集誌社擋瀏覽器樣子的 User-Agent（回 520），照實寫是閱讀器就可以；Podcast 是每週回顧的節目，不列
             new Src("集誌社", "香港", "獨立媒體・讀者訂閱", "https://thecollectivehk.com/feed/", false).ua(READER).skip("Podcast"),
             // 綠豆的 RSS 裡節目（標題是 EP 開頭）和漫畫比報導多，這兩種不列
@@ -153,7 +153,7 @@ final class News {
             new Src("共同社", "日本", "非營利通訊社・報社合組", "https://tchina.kyodonews.net/rss/news.xml", false),
             new Src("KBS World", "韓國", "公共媒體", "https://world.kbs.co.kr/rss/rss_news.htm?lang=c", true),
             new Src("韓聯社", "韓國", "國家通訊社・政府出資", "https://cn.yna.co.kr/RSS/news.xml", true),
-            // 8視界混了娛樂和體育：只留這四個分類（RSS 裡的分類是簡體）
+            // 8視界是新傳媒（Mediacorp，淡馬錫持有）的中文新聞網，RSS 的 generator 寫的就是 Mediacorp。混了娛樂和體育：只留這四個分類（RSS 裡的分類是簡體）
             new Src("8視界", "新加坡", "國有媒體集團（新傳媒）", "https://www.8world.com/api/v1/rss-outbound-feed?_format=xml", true).only("新加坡", "国际", "中港台", "财经"),
             new Src("當今大馬", "馬來西亞", "民營獨立媒體・讀者訂閱", "https://www.malaysiakini.com/rss/zh/news.rss", true),
             new Src("越通社", "越南", "國家通訊社", "https://zh.vietnamplus.vn/rss/home.rss", true),
