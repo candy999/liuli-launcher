@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://github.com/candy999/liuli-launcher/releases/latest"><b>下載最新版</b></a> ·
-  <a href="docs/releases/v2.3.1.md">2.3.1 版本說明</a> ·
+  <a href="docs/releases/v2.3.2.md">2.3.2 版本說明</a> ·
   <a href="docs/guide/install.md">安裝與更新</a> ·
   <a href="LICENSE">MIT 授權</a>
 </p>
@@ -98,6 +98,20 @@
 ![天氣頁與農民曆](docs/screenshots/full.jpg)
 
 → [農民曆與月曆](docs/guide/calendar.md)
+
+## 心裡有事，想問問神明？
+
+在農民曆的今天按確定，就能在電視上求籤。34 間宮廟、2,452 支籤，離你近的排前面：稟報、搖籤筒、擲筊，要連續三個聖筊才算數，跟在廟裡一樣。
+
+抽到的籤會列出四句籤詩，加上一份 AI 依籤詩寫的解讀——每間廟各自寫，分成心情、工作、錢、感情、家人、身心幾段，不是廟方的解籤，僅供參考。想看廟方原文，掃旁邊的 QR code。
+
+![求籤：籤詩與解讀](docs/screenshots/qiuqian.jpg)
+
+不想抽籤、只想問一件「可以還是不可以」的事，選最上面的「純擲筊」。
+
+![純擲筊](docs/screenshots/jiao.jpg)
+
+→ [求籤與純擲筊](docs/guide/calendar.md#求籤)
 
 ## 這些都在同一排
 
