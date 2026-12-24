@@ -217,6 +217,8 @@ public class MainActivity extends Activity {
             } else if ("qiuqian".equals(what)) {        // 除錯：打開求籤頁
                 Screens.QiuqianScreen.dbgTemple(in.getStringExtra("temple"));
                 ui.openFull(ui.qqScreen);
+            } else if ("share".equals(what)) {          // 除錯：直接開「送到手機」
+                ui.share(in.getStringExtra("url") == null ? "https://github.com/candy999/liuli-launcher" : in.getStringExtra("url"), in.getStringExtra("title"));
             } else if ("qqholy".equals(what)) {         // 除錯：求籤的下一步；擲筊的話一定給聖筊
                 ui.qqScreen.dbgHoly();
             } else if ("rocket".equals(what)) {         // 除錯：清理結果卡（不真的清）
@@ -665,10 +667,18 @@ public class MainActivity extends Activity {
         ClockOverlay.refresh();
     }
 
+    /** 「送到手機」第一次用時問的藍牙廣播權限（Android 12 以上）：同意了就讓 Quick Share 重新開始。 */
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        if (code == 71 && res.length > 0 && res[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) glView.queueEvent(() -> ui.shareScreen.permitted());
+    }
+
     @Override
     protected void onPause() {
         glView.queueEvent(() -> {
             conf.save();
+            ui.paused();
             ui.trim();           // GL 環境還在的最後時機：放掉回來第一眼用不到的圖
         });
         weather.stop();

@@ -572,6 +572,7 @@ final class Launcher {
     final Screens.WeatherScreen wxScreen = new Screens.WeatherScreen();
     final Screens.CalendarScreen calScreen = new Screens.CalendarScreen();
     final Screens.QiuqianScreen qqScreen = new Screens.QiuqianScreen();
+    final Screens.ShareScreen shareScreen = new Screens.ShareScreen();
     final Screens.NewsScreen newsScreen = new Screens.NewsScreen();
     final Screens.ArtsScreen artsScreen = new Screens.ArtsScreen();
     final Screens.PanelScreen panelScreen = new Screens.PanelScreen();
@@ -620,7 +621,13 @@ final class Launcher {
     }
 
     /** 回到前景：閒置從頭計時（否則看完影片回來馬上進簡潔模式）。 */
+    /** 退到背景：不留著藍牙廣播與區網連線。 */
+    void paused() {
+        if (full == shareScreen) shareScreen.stop();
+    }
+
     void resumed() {
+        if (full == shareScreen && fullS.to > 0.5f) shareScreen.open(this);
         idleT = 0f;
         ptrX = -1f;
     }
@@ -730,7 +737,27 @@ final class Launcher {
     }
 
     void closeFull() {
+        if (full == shareScreen) shareScreen.stop();
         fullS.to = 0f;
+    }
+
+    /**
+     * 「送到手機」：從有 QR code 的地方按確定進來。記住原本在哪一個全頁，按返回就回到那裡、狀態原封不動
+     * （求籤的籤、新聞看到哪一則都還在）；從設定頁進來的（關於琉璃）回主畫面。
+     */
+    void share(String url, String title) {
+        if (url == null || url.isEmpty()) return;
+        final Screens.Full from = full != null && full != shareScreen && fullS.to > 0.5f ? full : null;
+        shareScreen.what(url, title);
+        shareScreen.after = from == null ? null : () -> {
+            full = from;
+            from.all();
+        };
+        if (from == null) openFull(shareScreen);
+        else {
+            full = shareScreen;
+            shareScreen.open(this);
+        }
     }
 
     void setWeather(Weather.Now n) {

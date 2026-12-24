@@ -41,6 +41,16 @@ final class Qiuqian {
         boolean ganzhi, ruleKnown;
         /** 純擲筊：不抽籤、不屬於哪一間廟，只擲筊問事。 */
         boolean tossOnly;
+        /** 拋硬幣：跟純擲筊一樣沒有籤筒，托盤上只有一枚金幣。 */
+        boolean coin;
+
+        static Temple coin() {
+            Temple t = tossOnly();
+            t.coin = true;
+            t.name = "拋硬幣";
+            t.deity = "正面或反面，二選一的時候用";
+            return t;
+        }
 
         static Temple tossOnly() {
             Temple t = new Temple();
@@ -725,10 +735,11 @@ final class Qiuqian {
     // ------------------------------------------------------------------ 算好的東西（整個程式共用一份，第一次開求籤頁才算）
 
     private static final class Baked {
-        float[] stickHi, stickMid, stickLo, jiao, jiaoLo, tube, tubeLo, floor;
-        ByteBuffer stickTex, jiaoTex, tubeTex;
+        float[] stickHi, stickMid, stickLo, jiao, jiaoLo, tube, tubeLo, floor, coin, coinLo;
+        ByteBuffer stickTex, jiaoTex, tubeTex, coinTex;
     }
 
+    private static final int COIN_N = 512;          // 金幣一面的貼圖邊長
     private static volatile Baked baked;
     private static boolean baking;
 
@@ -748,6 +759,9 @@ final class Qiuqian {
             b.stickTex = bakeStick(64, 512, 12, null);
             b.tubeTex = bakeTube(256, 128);
             b.jiaoTex = bakeJiao(256);
+            b.coin = Coin.mesh(72, VS);
+            b.coinLo = Coin.mesh(24, VS);
+            b.coinTex = Coin.bake(COIN_N);
             baked = b;
         }, "qiuqian-bake");
         t.setPriority(Thread.NORM_PRIORITY - 1);
@@ -829,6 +843,11 @@ final class Qiuqian {
         private final float[] bphi = new float[2], bw = new float[2], byaw = new float[2], bwyaw = new float[2], bphiS = new float[2], bphiT = new float[2], bst = new float[2];
         private final boolean[] bdone = new boolean[2];
         private boolean launched, forceHoly;
+        // 拋硬幣
+        private final Coin.Body coin = new Coin.Body();
+        private final float[] coinM = new float[16];
+        private static final float COIN_Z = 0.55f;          // 金幣落在托盤的哪裡（前後）
+        private GlassRenderer.Prog coinP;
 
         // GL
         private int epoch = -1, bw0, bh0;
@@ -838,7 +857,7 @@ final class Qiuqian {
         private GlassRenderer.Prog prog, flat;
         // 兩張離屏貼圖：0＝跟畫面一樣大（動的時候用，快）、1＝兩倍大（停下來以後畫一次，縮小後邊緣是平滑的）
         private final GlassRenderer.Tex[] target = {new GlassRenderer.Tex(), new GlassRenderer.Tex()};
-        private final int[] vbo = new int[11], vn = new int[11], texId = new int[4];
+        private final int[] vbo = new int[13], vn = new int[13], texId = new int[5];
         // 影子：畫在一張小貼圖上（0＝剛畫好的、1＝模糊過的），托盤畫的時候把它墊在底下
         private static final int SDIV = 4;
         private final int[] sFbo = new int[2], sTex = new int[2];
@@ -911,6 +930,7 @@ final class Qiuqian {
                 jx[1] = 0.45f;
                 jz[0] = jz[1] = 1.5f;
             }
+            coin.rest();
             dirty = true;
             hiDone = false;
         }
@@ -1050,6 +1070,12 @@ final class Qiuqian {
         /** 確定鍵：往下一步。回傳 false＝現在正在動（搖籤、筊還沒落地），不收。 */
         boolean next() {
             if (temple == null) return false;
+            if (temple.coin) {              // 拋硬幣：還在翻的時候再按是再彈一次
+                if (phase == TOSS) return coin.flick();
+                coin.launch();
+                go(TOSS);
+                return true;
+            }
             if (temple.tossOnly) {          // 純擲筊：一直擲，不抽籤也不進籤詩
                 if (phase == TOSS) return flick();
                 newToss(false);
@@ -1075,6 +1101,7 @@ final class Qiuqian {
 
         /** 除錯：下一次擲筊一定是聖筊。 */
         boolean nextHoly() {
+            if (temple != null && temple.coin) return next();
             if (temple != null && temple.tossOnly && phase != TOSS) {
                 newToss(true);
                 return true;
@@ -1265,6 +1292,9 @@ final class Qiuqian {
                 mesh(5, bk.floor);
                 mesh(8, bk.jiaoLo);
                 mesh(9, bk.tubeLo);
+                mesh(11, bk.coin);
+                mesh(12, bk.coinLo);
+                coinP = r.program(Coin.VS, Coin.FS, "aPos", "aNor", "aUV");
                 int[] id2 = new int[2];
                 GLES20.glGenBuffers(2, id2, 0);
                 vbo[6] = id2[0];
@@ -1281,6 +1311,7 @@ final class Qiuqian {
                 texture(0, bk.stickTex, 64, 512, true, false);
                 texture(2, bk.jiaoTex, 512, 512, false, false);
                 texture(3, bk.tubeTex, 256, 128, false, true);
+                texture(4, bk.coinTex, COIN_N * 2, COIN_N, true, false);
                 pickReady = false;
                 fbo[0] = fbo[1] = 0;
                 target[0].id = target[1].id = 0;
@@ -1487,6 +1518,15 @@ final class Qiuqian {
             GLES20.glUniform3f(uExt, 0f, 0f, 1f);
             if (what != JIAO_ONLY && !temple.tossOnly) others(p, full, uM, uExt);      // 純擲筊：籤筒和籤都收起來
             if (what == NO_JIAO) return;
+            if (temple.coin) {              // 拋硬幣：影子在這裡畫，金幣本身用自己的著色器（見 render）
+                if (!full) {
+                    coin.matrix(coinM, 0f, COIN_Z);
+                    bind(12, false);
+                    GLES20.glUniformMatrix4fv(uM, 1, false, coinM, 0);
+                    GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vn[12]);
+                }
+                return;
+            }
             // 筊杯
             if (full) {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId[2]);
@@ -1561,7 +1601,13 @@ final class Qiuqian {
             t += dt;
             if (phase == SHAKE && t > SHAKE_T + (ret ? RET : 0f)) go(DRAWN);
             else if (phase == TOSSED && !temple.tossOnly && res == HOLY && holy >= temple.need && t > 1.6f) go(DONE);      // 聖筊湊齊：停一下讓人看清楚，自己進籤詩
-            else if (phase == TOSS) {
+            else if (phase == TOSS && temple.coin) {
+                coin.step(Math.min(dt, 0.05f));
+                if (coin.settled()) {
+                    res = coin.up() ? HOLY : YIN;          // 借用擲筊的結果欄：正面／反面
+                    go(TOSSED);
+                }
+            } else if (phase == TOSS) {
                 if (!launched && t >= LIFT) launch();
                 if (launched) physics(Math.min(dt, 0.05f));
                 if (bdone[0] && bdone[1] && bst[0] > 0.9f && bst[1] > 0.9f) {          // 兩個都躺平了：看結果
@@ -1717,6 +1763,18 @@ final class Qiuqian {
             GLES20.glUniform3f(prog.u("uLight"), LIGHT[0], LIGHT[1], LIGHT[2]);
             GLES20.glUniform1i(prog.u("uTex"), 0);
             objects(prog, what);
+            if (temple.coin && what != NO_JIAO) {
+                GLES20.glUseProgram(coinP.id);
+                GLES20.glUniformMatrix4fv(coinP.u("uVP"), 1, false, vp, 0);
+                GLES20.glUniform3f(coinP.u("uEye"), EYE[0], EYE[1], EYE[2]);
+                GLES20.glUniform3f(coinP.u("uLight"), LIGHT[0], LIGHT[1], LIGHT[2]);
+                GLES20.glUniform1i(coinP.u("uTex"), 0);
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texId[4]);
+                coin.matrix(coinM, 0f, COIN_Z);
+                bind(11, true);
+                GLES20.glUniformMatrix4fv(coinP.u("uM"), 1, false, coinM, 0);
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES, 0, vn[11]);
+            }
             GLES20.glDisable(GLES20.GL_DEPTH_TEST);
             for (int i = 1; i < 6; i++) GLES20.glDisableVertexAttribArray(i);
         }

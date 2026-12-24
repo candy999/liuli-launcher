@@ -560,7 +560,7 @@ final class Pages {
                 Updater.press(ui.act);
                 ui.refresh();
             };
-            p.add("專案網址", "github.com/candy999/liuli-launcher");
+            p.add("專案網址", "github.com/candy999/liuli-launcher　按確定送到手機").ok = () -> ui.share(PROJECT_URL, "琉璃 Launcher 專案頁面");
             p.add("授權", "MIT・開源");
             p.nav("第三方授權與資料來源", "Paper Shaders、Subframe、lunar、天氣與行情來源", () -> ui.open(licenses()));
         });
@@ -600,6 +600,13 @@ final class Pages {
                     "「極光簾」背景的樣子參照 Subframe 的 aurora-curtain；「特魯謝緞帶」緞帶的外緣、亮面與細線參照 truchet-ribbon。\n\n"
                             + "兩個都改成在 CPU 算頂點、顏色跟著主色。Subframe 以 MIT License 授權（Copyright (c) 2026 Subframe）。")));
             p.nav("lunar", "MIT License・github.com/6tail/lunar-java", () -> ui.open(reader("lunar 授權", "licenses/lunar-LICENSE.txt")));
+            p.nav("送到手機", "LocalSend 協定、Quick Share（Nearby）協定", () -> ui.open(note("送到手機",
+                    "「送到手機」把畫面上 QR code 的那個網址，直接送到同一個區網裡的手機。只在那一頁開著的時候尋找手機，只送那一個網址，不收任何東西，也不經過任何伺服器。\n\n"
+                            + "LocalSend：照 LocalSend 公開的協定文件（github.com/localsend/protocol）自己實作的傳送端，沒有使用 LocalSend 的程式碼。"
+                            + "手機要先安裝 LocalSend。連線時會核對手機報上來的憑證指紋。\n\n"
+                            + "Quick Share：照 Google 公開的 Nearby 協定定義（github.com/google/nearby、github.com/google/ukey2，Apache License 2.0）"
+                            + "與 NearDrop 專案整理的協定說明自己實作的傳送端。為了讓手機的 Quick Share 醒來，會發一個藍牙低功耗廣播；不掃描、不連線其他藍牙裝置。\n\n"
+                            + "琉璃與 LocalSend、Google 沒有合作或代表關係；LocalSend、Quick Share 是各自所有者的名稱。")));
             p.nav("新聞來源", "各國公共媒體、通訊社、事實查核單位", () -> {
                 StringBuilder sb = new StringBuilder("新聞由這台電視直接向各家讀取公開的 RSS，琉璃不經手、不儲存、不轉發；標題、摘要、配圖的著作權屬於各來源，照原樣顯示並標明來源，"
                         + "只有簡體原文會轉成繁體字形（可在「設定 → 新聞」關閉）。看全文請掃 QR code 到原網站。不想看的來源可以在「設定 → 新聞」一家一家關掉。\n\n");

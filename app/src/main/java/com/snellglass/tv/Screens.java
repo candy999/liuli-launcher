@@ -771,6 +771,7 @@ final class Screens {
         private int[] gids = new int[0];     // 第幾個 → News.SRC 的索引
         private final int[] cnt = new int[News.SRC.length], pos = new int[News.SRC.length];      // 每家有幾則、上次看到第幾則（都用 News.SRC 的索引）
         private News news;
+        private Launcher host;
         private boolean loading;             // 剛要了「再多 6 則」，還沒回來
         private int loadFrom, top;           // top＝列表最上面那一列是第幾則
         private boolean reading;             // 正在看內文
@@ -808,9 +809,17 @@ final class Screens {
             all();
         }
 
+        /** 確定鍵：把這一則的原文連結送到手機（QR code 照樣在）。 */
+        @Override
+        void ok() {
+            News.Item[] a = news == null || host == null || n == 0 || gids == null ? null : news.lists[gids[src]];
+            if (a != null && item < a.length && !a[item].link.isEmpty()) host.share(a[item].link, a[item].title);
+        }
+
         @Override
         Object snap(Launcher l) {
             news = l.news;
+            host = l;
             Snap s = new Snap();
             News.Item[][] ls = l.news.lists;
             long[] mask = l.news.mask;
@@ -1157,7 +1166,7 @@ final class Screens {
                 }
                 String foot = sn.loading ? "正在載入更多…" : end < na ? "▼ 還有 " + (na - end) + " 則" : sn.ended ? "" : "▼ 到最後一則再按下：載入更多";
                 ct(c, l, foot, LX, 506f, 12f, 0, sn.loading ? GOLD : FAINT, Paint.Align.LEFT, 0f);
-                ct(c, l, "←→ 來源　↑↓ 新聞　返回鍵回主畫面", LX + LW, 506f, 12f, 0, DIM, Paint.Align.RIGHT, 0f);
+                ct(c, l, "←→ 來源　↑↓ 新聞　確定鍵送到手機　返回鍵回主畫面", LX + LW, 506f, 12f, 0, DIM, Paint.Align.RIGHT, 0f);
                 return;
             }
             if (na == 0) return;
@@ -1236,8 +1245,18 @@ final class Screens {
             all();
         }
 
+        /** 確定鍵：把這一則的連結送到手機（QR code 照樣在）。 */
+        @Override
+        void ok() {
+            Arts.Item[] a = host == null ? null : host.arts.lists[cat];
+            if (a != null && item < a.length && !a[item].link.isEmpty()) host.share(a[item].link, a[item].title);
+        }
+
+        private Launcher host;
+
         @Override
         Object snap(Launcher l) {
+            host = l;
             Snap s = new Snap();
             for (int i = 0; i < 5; i++) {
                 s.lists[i] = l.arts.lists[i];
@@ -1428,7 +1447,7 @@ final class Screens {
                     ct(c, l, right, LX + LW, y + 16f, 12f, 0, right.startsWith("今天") || right.startsWith("明天") ? GOLD : FAINT, Paint.Align.RIGHT, 0f);
                 }
                 ct(c, l, end < na ? "▼ 還有 " + (na - end) + " 筆" : "", LX, 506f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
-                ct(c, l, "←→ 類別　↑↓ 選擇　返回鍵回主畫面", LX + LW, 506f, 12f, 0, DIM, Paint.Align.RIGHT, 0f);
+                ct(c, l, "←→ 類別　↑↓ 選擇　確定鍵送到手機　返回鍵回主畫面", LX + LW, 506f, 12f, 0, DIM, Paint.Align.RIGHT, 0f);
                 return;
             }
             if (na == 0) return;
@@ -3419,6 +3438,7 @@ final class Screens {
         // 籤詩那一步的解讀：內文比畫面長，用上下鍵捲動
         private static final float V0 = 172f, V1 = 496f, STEP = 96f;
         private android.content.res.AssetManager am;
+        private Launcher host;
         private org.json.JSONObject texts;
         private float scroll;
         private volatile float maxScroll = 1e6f;
@@ -3441,12 +3461,14 @@ final class Screens {
 
         @Override
         void open(Launcher l) {
+            host = l;
             am = l.act.getAssets();
             ArrayList<Qiuqian.Temple> list = Qiuqian.load(l.act.getAssets());
             int ci = Weather.index(l.conf.city);
             float[] at = Towns.find(ci, l.conf.town);
             Qiuqian.sort(list, at != null ? at[0] : Weather.LAT[ci], at != null ? at[1] : Weather.LON[ci]);
             list.add(0, Qiuqian.Temple.tossOnly());      // 最前面：純擲筊（不抽籤）
+            list.add(0, Qiuqian.Temple.coin());          // 再上面：拋硬幣
             temples = list;
             flow = false;
             sel = list.size() > 1 ? 1 : 0;              // 預設停在最近的那一間廟，純擲筊在它上面
@@ -3525,6 +3547,10 @@ final class Screens {
         @Override
         void ok() {
             if (flow) {
+                if (scene.phase == Qiuqian.DONE && host != null && scene.temple != null && !scene.temple.tossOnly) {       // 籤詩那一步：把廟方原文的連結送到手機
+                    host.share(scene.temple.url(scene.lot), scene.temple.name + "　" + scene.temple.lotName(scene.lot));
+                    return;
+                }
                 scene.next();
                 return;
             }
@@ -3612,10 +3638,11 @@ final class Screens {
                 if (s.t == null) return;
                 float x = 201.6f;
                 if (s.t.tossOnly) {              // 純擲筊：沒有步驟列、沒有 QR
-                    float w0 = ct(c, l, "擲筊", x, 36f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
-                    ct(c, l, "不抽籤，只擲筊問事　一次問一件事", x, 75f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f);
+                    float w0 = ct(c, l, s.t.coin ? "拋硬幣" : "擲筊", x, 36f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
+                    ct(c, l, s.t.coin ? "正面或反面　先想好哪一面代表什麼" : "不抽籤，只擲筊問事　一次問一件事", x, 75f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f);
                     box(c, l, x, 95f, w0, 2.6f, 1.3f, GOLD, false);
-                    ct(c, l, s.phase == Qiuqian.INTRO ? "確定鍵　擲筊" : s.phase == Qiuqian.TOSSED ? "確定鍵　再擲一次" : "", 59.5f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
+                    String hint = s.phase == Qiuqian.INTRO ? (s.t.coin ? "確定鍵　拋" : "確定鍵　擲筊") : s.phase == Qiuqian.TOSSED ? (s.t.coin ? "確定鍵　再拋一次" : "確定鍵　再擲一次") : s.t.coin ? "確定鍵　再彈一下" : "";
+                    ct(c, l, hint, 59.5f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
                     ct(c, l, "返回鍵回選廟", 316.8f, 502f, 12f, 0, DIM, Paint.Align.LEFT, 0f);
                     return;
                 }
@@ -3628,9 +3655,9 @@ final class Screens {
                 box(c, l, x, 95f, w, 2.6f, 1.3f, GOLD, false);
                 String hint = s.phase == Qiuqian.INTRO ? "確定鍵　抽籤" : s.phase == Qiuqian.DRAWN ? "確定鍵　擲筊"
                         : s.phase == Qiuqian.TOSSED ? (s.res != Qiuqian.HOLY ? "確定鍵　重新抽籤" : s.holy >= s.t.need ? "" : "確定鍵　再擲一次")
-                        : s.phase == Qiuqian.DONE ? (s.text != null ? "↑↓ 捲動" : "") : "";
+                        : s.phase == Qiuqian.DONE ? (s.text != null ? "↑↓ 捲動　確定鍵　送到手機" : "確定鍵　送到手機") : "";
                 ct(c, l, hint, 59.5f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
-                ct(c, l, s.phase == Qiuqian.DONE ? "返回鍵　再求一支" : "返回鍵回選廟", s.phase == Qiuqian.DONE ? 130f : 316.8f, 502f, 12f, 0, s.phase == Qiuqian.DONE ? FAINT : DIM, Paint.Align.LEFT, 0f);
+                ct(c, l, s.phase == Qiuqian.DONE ? "返回鍵　再求一支" : "返回鍵回選廟", s.phase == Qiuqian.DONE ? (s.text != null ? 262f : 190f) : 316.8f, 502f, 12f, 0, s.phase == Qiuqian.DONE ? FAINT : DIM, Paint.Align.LEFT, 0f);
                 if (s.phase >= Qiuqian.DRAWN) {         // 抽到籤就給 QR（有人會拿家裡真的筊杯來擲）：固定在場景右上角的空位，右邊整欄留給文字
                     code(c, l, s.t.url(s.lot), 410f, 114f, 100f);
                     ct(c, l, s.t.listOnly() ? "廟方原文・請點" + s.t.lotName(s.lot) : "廟方原文", 460f, 218f, 11.5f, 0, FAINT, Paint.Align.CENTER, 0f);      // 官網把整套籤放在同一頁的：提醒掃了以後要自己點
@@ -3716,6 +3743,29 @@ final class Screens {
 
         /** 純擲筊：選單右邊的說明，以及擲的時候右邊的結果。 */
         private void toss(Canvas c, Ctx l, Snap s) {
+            if (s.t.coin) {
+                if (!s.flow) {
+                    ct(c, l, "拋硬幣", DX, 116f, 22f, 1, WHITE, Paint.Align.LEFT, DW);
+                    String[] note = {"二選一拿不定主意的時候，交給一枚金幣。", "", "先想好正面代表哪一個、反面代表哪一個，", "再按確定鍵拋出去。", "",
+                            "金幣還在翻的時候再按確定鍵，", "可以把它再彈起來一次。", "", "結果是真的翻出來的，沒有預先決定。"};
+                    float y = 160f;
+                    for (String n : note) {
+                        ct(c, l, n, DX, y, 12.5f, 0, FAINT, Paint.Align.LEFT, DW);
+                        y += n.isEmpty() ? 10f : 21f;
+                    }
+                    return;
+                }
+                boolean up = s.res == Qiuqian.HOLY;
+                String m = s.phase == Qiuqian.TOSS ? "翻轉中" : s.phase == Qiuqian.TOSSED ? (up ? "正面" : "反面") : "拋硬幣";
+                String g = s.phase == Qiuqian.TOSSED ? (up ? "「正」字朝上" : "「反」字朝上") : s.phase == Qiuqian.TOSS ? "" : "先想好";
+                String sub = s.phase == Qiuqian.TOSSED ? "要不要照著做，還是你自己決定。" : s.phase == Qiuqian.TOSS ? "" : "正面代表哪一個、\n反面代表哪一個。";
+                float x = 552f, y = 118f;
+                ct(c, l, m, x, y, 25f, 1, WHITE, Paint.Align.LEFT, 345f);
+                ct(c, l, g, x, y + 42f, 12.5f, 0, GOLD, Paint.Align.LEFT, 345f);
+                String[] lines = sub.split("\n");
+                for (int i = 0; i < lines.length; i++) ct(c, l, lines[i], x, y + 66f + i * 23.5f, 13.6f, 0, 0xD1FFFFFF, Paint.Align.LEFT, 345f);
+                return;
+            }
             if (!s.flow) {
                 ct(c, l, "純擲筊", DX, 116f, 22f, 1, WHITE, Paint.Align.LEFT, DW);
                 String[] note = {"不抽籤，直接擲筊請示。", "", "心裡默念姓名、生日、住址，", "以及想請示的一件事；", "問題要能用「可以／不可以」回答。", "",
@@ -3826,6 +3876,357 @@ final class Screens {
                 for (int i = 0; i < nq; i++)
                     if (qr[j][i]) c.drawRect(ox + i * cell, oy + j * cell, ox + (i + 1) * cell, oy + (j + 1) * cell, PB);
             PB.setAntiAlias(true);
+        }
+    }
+
+    // ------------------------------------------------------------------ 送到手機
+
+    /**
+     * 「送到手機」：有 QR code 的地方按確定進來。左邊列出區網裡找到的手機（Quick Share、LocalSend），選一支按確定就把網址送過去；
+     * 右邊照樣放同一個網址的 QR code，找不到手機、或是 iPhone 沒裝 LocalSend 的人還是可以掃。
+     * 找手機與傳送都在引擎自己的執行緒，這裡只收結果、標記重畫。
+     */
+    static final class ShareScreen extends Full implements Share.Events {
+        private static final float LX = 56f, LY = 132f, LW = 470f, RH = 46f, DX = 560f;
+        private static final int ROWS = 7;
+        private final ArrayList<Share.Peer> list = new ArrayList<>();
+        private Launcher host;
+        private Share.Engine local, quick;
+        // 每一支手機各自的傳送狀態與附帶訊息（配對碼或失敗原因）；有紀錄＝這次開頁已經送過，不會自己再送第二次
+        private final java.util.HashMap<String, Integer> states = new java.util.HashMap<>();
+        private final java.util.HashMap<String, String> infos = new java.util.HashMap<>();
+        private int sel;
+        private String url = "", title = "";
+        private boolean ble = true;
+        /** 回上一頁要做的事（回到原本那個全頁，或關掉）。 */
+        Runnable after;
+        // 只在背景執行緒用
+        private boolean[][] qr;
+        private String qrFor = "";
+
+        private static final class Snap {
+            ArrayList<Share.Peer> list;
+            java.util.HashMap<String, Integer> states;
+            java.util.HashMap<String, String> infos;
+            int sel;
+            String url, title;
+
+            int state(Share.Peer p) {
+                Integer v = states.get(key(p));
+                return v == null ? Share.IDLE : v;
+            }
+
+            String info(Share.Peer p) {
+                String v = infos.get(key(p));
+                return v == null ? "" : v;
+            }
+            boolean ble;
+        }
+
+        private static String key(Share.Peer p) {
+            return p.kind + ":" + p.id;
+        }
+
+        /** 進來之前先說要送什麼。 */
+        void what(String url, String title) {
+            synchronized (list) {
+                this.url = url == null ? "" : url;
+                this.title = title == null ? "" : title;
+            }
+        }
+
+        @Override
+        void open(Launcher l) {
+            host = l;
+            synchronized (list) {
+                list.clear();
+                sel = 0;
+                states.clear();
+                infos.clear();
+            }
+            start();
+            all();
+        }
+
+        private static String deviceName(android.content.Context c) {
+            String n = null;
+            try {
+                n = android.provider.Settings.Global.getString(c.getContentResolver(), "device_name");
+            } catch (Throwable ignored) {
+            }
+            return n == null || n.trim().isEmpty() ? android.os.Build.MODEL : n.trim();
+        }
+
+        private void start() {
+            if (host == null) return;
+            android.app.Activity a = host.act;
+            String name = deviceName(a);
+            // Android 12 以上發藍牙廣播要使用者同意一次；還沒同意就先只用區網找，同意之後 permitted() 會重來
+            if (android.os.Build.VERSION.SDK_INT >= 31 && a.checkSelfPermission("android.permission.BLUETOOTH_ADVERTISE") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                a.runOnUiThread(() -> {
+                    try {
+                        a.requestPermissions(new String[]{"android.permission.BLUETOOTH_ADVERTISE"}, 71);
+                    } catch (Throwable ignored) {
+                    }
+                });
+            }
+            ble = QuickShare.bleSupported(a);
+            if (local == null) local = new LocalSend(a, name, this);
+            if (quick == null) quick = new QuickShare(a, name, this);
+            local.start();
+            quick.start();
+        }
+
+        /** 使用者剛同意了藍牙權限：Quick Share 重新開始（這次發得出喚醒廣播）。 */
+        void permitted() {
+            if (quick == null) return;
+            quick.stop();
+            quick.start();
+            if (host != null) ble = QuickShare.bleSupported(host.act);
+            stale = true;
+        }
+
+        /** 離開這一頁、或 App 退到背景：全部停掉（不留著廣播與連線）。 */
+        void stop() {
+            if (local != null) local.stop();
+            if (quick != null) quick.stop();
+            synchronized (list) {
+                list.clear();
+                sel = 0;
+            }
+        }
+
+        // ---- 引擎的回呼（任何執行緒）
+
+        @Override
+        public void found(Share.Peer p) {
+            boolean fresh;
+            synchronized (list) {
+                boolean had = false;
+                for (int i = 0; i < list.size(); i++)
+                    if (key(list.get(i)).equals(key(p))) {
+                        list.set(i, p);
+                        had = true;
+                        break;
+                    }
+                if (!had) list.add(p);
+                fresh = !states.containsKey(key(p));          // 這次開頁第一次看到：直接送（手機上還是要按接受）
+            }
+            stale = true;
+            if (fresh) push(p);
+        }
+
+        @Override
+        public void lost(Share.Peer p) {
+            synchronized (list) {
+                for (int i = 0; i < list.size(); i++)
+                    if (key(list.get(i)).equals(key(p))) {
+                        if (states.containsKey(key(p))) return;      // 送過的留在清單上：手機收完就離開接收畫面，結果還是要看得到
+                        list.remove(i);
+                        if (sel > i || sel >= list.size()) sel = Math.max(0, sel - 1);
+                        break;
+                    }
+            }
+            stale = true;
+        }
+
+        @Override
+        public void status(Share.Peer p, int st, String msg) {
+            synchronized (list) {
+                states.put(key(p), st);
+                infos.put(key(p), msg == null ? "" : msg);
+            }
+            stale = true;
+        }
+
+        /** 叫的人要拿著 list 的鎖。 */
+        private boolean busy(Share.Peer p) {
+            Integer v = states.get(key(p));
+            return v != null && (v == Share.CONNECTING || v == Share.WAITING);
+        }
+
+        private void push(Share.Peer p) {
+            String u, tt;
+            synchronized (list) {
+                if (busy(p) || url.isEmpty()) return;
+                u = url;
+                tt = title;
+                states.put(key(p), Share.CONNECTING);
+                infos.put(key(p), "");
+            }
+            (p.kind == Share.QUICK ? quick : local).send(p, u, tt);
+        }
+
+        // ---- 按鍵
+
+        @Override
+        boolean move(int dx, int dy) {
+            synchronized (list) {
+                if (dy == 0) return false;
+                int n = sel + dy;
+                if (n < 0 || n >= list.size()) return false;
+                sel = n;
+            }
+            all();
+            return true;
+        }
+
+        @Override
+        void ok() {
+            Share.Peer p;
+            synchronized (list) {
+                if (sel >= list.size()) return;
+                p = list.get(sel);
+            }
+            push(p);          // 再送一次（正在送的時候不收）
+            all();
+        }
+
+        @Override
+        boolean back() {
+            stop();
+            Runnable r = after;
+            after = null;
+            if (r == null) return false;
+            r.run();
+            return true;
+        }
+
+        // ---- 畫面
+
+        @Override
+        Object snap(Launcher l) {
+            Snap s = new Snap();
+            synchronized (list) {
+                s.list = new ArrayList<>(list);
+                s.sel = sel;
+                s.states = new java.util.HashMap<>(states);
+                s.infos = new java.util.HashMap<>(infos);
+                s.url = url;
+                s.title = title;
+                s.ble = ble;
+            }
+            return s;
+        }
+
+        @Override
+        float[] detailRect() {
+            return new float[]{DX - 12f, 100f, 960f - DX - 30f, 400f};
+        }
+
+        @Override
+        int sels(Launcher l, float[][] out) {
+            synchronized (list) {
+                if (list.isEmpty()) return 0;
+                int top = Math.max(0, Math.min(sel - ROWS + 1, list.size() - ROWS));
+                set(out[0], LX, LY + (sel - top) * RH, LW, RH - 4f, 12f);
+            }
+            return 1;
+        }
+
+        private static String host(String url) {
+            try {
+                String h = new java.net.URL(url).getHost();
+                return h.startsWith("www.") ? h.substring(4) : h;
+            } catch (Throwable e) {
+                return "";
+            }
+        }
+
+        @Override
+        void paint(Canvas c, Ctx l, Object snap, int layer) {
+            Snap s = (Snap) snap;
+            if (layer == 0) {
+                ct(c, l, "送到手機", LX + 8f, 38f, 25f, 1, WHITE, Paint.Align.LEFT, 0f);
+                String what = s.title.isEmpty() ? host(s.url) : s.title + (host(s.url).isEmpty() ? "" : "　" + host(s.url));
+                ct(c, l, what, LX + 8f, 78f, 12.5f, 0, FAINT, Paint.Align.LEFT, LW - 8f);
+                box(c, l, LX + 8f, 98f, 52f, 2.6f, 1.3f, GOLD, false);
+                if (s.list.isEmpty()) {
+                    ct(c, l, "正在找附近的手機…　找到就直接送", LX + 8f, LY + 6f, 17f, 1, WHITE, Paint.Align.LEFT, 0f);
+                    float y = LY + 50f;
+                    ct(c, l, "手機要和電視連同一個 Wi-Fi，然後：", LX + 8f, y, 13.5f, 0, SOFT, Paint.Align.LEFT, 0f);
+                    y += 34f;
+                    ct(c, l, "Android", LX + 8f, y, 13f, 1, GOLD, Paint.Align.LEFT, 0f);
+                    y += 23f;
+                    y += NewsScreen.wrap(c, l, s.ble ? "打開 Quick Share，把「誰可以分享給你」設成「所有人」。" : "打開 Quick Share，把「誰可以分享給你」設成「所有人」，並停在 Quick Share 的畫面（這台電視沒有藍牙可以喚醒手機）。",
+                            LX + 8f, y, 13.5f, 0, SOFT, LW - 16f, 3, 21f) * 21f + 14f;
+                    ct(c, l, "iPhone 或 Android", LX + 8f, y, 13f, 1, GOLD, Paint.Align.LEFT, 0f);
+                    y += 23f;
+                    y += NewsScreen.wrap(c, l, "打開 LocalSend App（要先安裝），停在「接收」那一頁。", LX + 8f, y, 13.5f, 0, SOFT, LW - 16f, 2, 21f) * 21f + 14f;
+                    ct(c, l, "都沒有也沒關係，右邊的 QR code 一樣可以掃。", LX + 8f, y, 13f, 0, FAINT, Paint.Align.LEFT, 0f);
+                } else {
+                    int top = Math.max(0, Math.min(s.sel - ROWS + 1, s.list.size() - ROWS));
+                    for (int i = top; i < s.list.size() && i < top + ROWS; i++) {
+                        Share.Peer p = s.list.get(i);
+                        float y = LY + (i - top) * RH;
+                        ct(c, l, p.name, LX + 16f, y + 10f, 16.5f, 1, WHITE, Paint.Align.LEFT, LW - 150f);
+                        int st = s.state(p);
+                        String tag = st == Share.CONNECTING ? "連線中…" : st == Share.WAITING ? (s.info(p).isEmpty() ? "等手機按接受" : "等手機按接受　" + s.info(p)) : st == Share.DONE ? "送到了" : st == Share.REJECTED ? "按了拒絕" : st == Share.FAILED ? "沒送成功" : "";
+                        ct(c, l, tag.isEmpty() ? (p.kind == Share.QUICK ? "Quick Share" : "LocalSend") : tag, LX + LW - 16f, y + 13f, 12f, 0, st == Share.WAITING ? GOLD : st == Share.DONE ? 0xFF9BE3A2 : FAINT, Paint.Align.RIGHT, 0f);
+                    }
+                }
+                int cur = s.sel < s.list.size() ? s.state(s.list.get(s.sel)) : Share.IDLE;
+                boolean busy = cur == Share.CONNECTING || cur == Share.WAITING;
+                ct(c, l, s.list.isEmpty() || busy ? "" : "確定鍵　再送一次", 59.5f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
+                ct(c, l, "返回鍵　回上一頁", s.list.isEmpty() || busy ? 59.5f : 180f, 502f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
+                return;
+            }
+            // 右邊：傳送狀態＋同一個網址的 QR code
+            float x = DX, y = 116f;
+            // 右邊講的是選到的那一支；每一支的狀態在清單各列的右邊
+            Share.Peer tp = s.sel < s.list.size() ? s.list.get(s.sel) : null;
+            String name = tp == null ? "" : tp.name, inf = tp == null ? "" : s.info(tp);
+            String big, small;
+            int color = WHITE;
+            switch (tp == null ? Share.IDLE : s.state(tp)) {
+                case Share.CONNECTING:
+                    big = "正在連線…";
+                    small = name;
+                    break;
+                case Share.WAITING:
+                    big = "請在手機上按接受";
+                    small = inf.isEmpty() ? name : name + "　配對碼 " + inf;
+                    color = GOLD;
+                    break;
+                case Share.DONE:
+                    big = "送到了";
+                    small = name + "　在手機上點開連結";
+                    color = 0xFF9BE3A2;
+                    break;
+                case Share.REJECTED:
+                    big = "手機按了拒絕";
+                    small = name;
+                    break;
+                case Share.FAILED:
+                    big = "沒有送成功";
+                    small = inf.isEmpty() ? name : inf;
+                    break;
+                default:
+                    big = s.list.isEmpty() ? "也可以直接掃" : "正在送出…";
+                    small = s.list.isEmpty() ? "用手機相機掃這個 QR code" : name;
+            }
+            ct(c, l, big, x, y, 22f, 1, color, Paint.Align.LEFT, 344f);
+            ct(c, l, small, x, y + 36f, 13.5f, 0, SOFT, Paint.Align.LEFT, 344f);
+            float qs = 150f, qy = y + 78f;
+            if (!s.url.equals(qrFor)) {
+                qrFor = s.url;
+                qr = s.url.isEmpty() ? null : Qr.encode(s.url);
+            }
+            if (qr != null) {
+                float u = l.u, pad = qs * 0.075f;
+                box(c, l, x, qy, qs, qs, qs * 0.11f, 0xF7FFFFFF, false);
+                int nq = qr.length, cell = Math.max(1, (int) Math.floor((qs - pad * 2f) * u / nq));      // 每格整數個像素，邊緣才銳利好掃
+                float ox = Math.round((x + qs * 0.5f) * u - cell * nq * 0.5f), oy = Math.round((qy + qs * 0.5f) * u - cell * nq * 0.5f);
+                PB.setShader(null);
+                PB.setStyle(Paint.Style.FILL);
+                PB.setAntiAlias(false);
+                PB.setColor(0xFF15161A);
+                for (int j = 0; j < nq; j++)
+                    for (int i = 0; i < nq; i++)
+                        if (qr[j][i]) c.drawRect(ox + i * cell, oy + j * cell, ox + (i + 1) * cell, oy + (j + 1) * cell, PB);
+                PB.setAntiAlias(true);
+                ct(c, l, "或用手機掃這個 QR code", x, qy + qs + 12f, 12f, 0, FAINT, Paint.Align.LEFT, 0f);
+            }
         }
     }
 }

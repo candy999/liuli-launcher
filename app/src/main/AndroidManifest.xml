@@ -6,6 +6,12 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- 送到手機：在區網裡找開著 LocalSend／Quick Share 的手機（多點傳送），以及發一個藍牙低功耗廣播讓手機的 Quick Share 醒來。
+         只在「送到手機」那一頁開著的時候用；不掃描、不連線別人的藍牙裝置 -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- 設定 › 關於琉璃 › 軟體更新：只在使用者按下時把下載好的正式版交給系統安裝（系統會再確認一次） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

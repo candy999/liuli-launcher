@@ -40,5 +40,6 @@
 - 玻璃的折射、色散、打光模型移植自 [snell-glass](https://www.npmjs.com/package/snell-glass)（MIT License）。
 - 網格漸層的做法出自 [Paper Shaders](https://shaders.paper.design) 的 mesh-gradient（Apache License 2.0）。
 - 部分背景參照 Subframe（MIT License）；農曆計算使用 [lunar](https://github.com/6tail/lunar-java)（MIT License）。
+- 「送到手機」的 LocalSend 傳送端照 [LocalSend 的協定文件](https://github.com/localsend/protocol)自己實作；Quick Share 傳送端照 Google 公開的 [Nearby](https://github.com/google/nearby) 協定定義（Apache License 2.0）自己實作。兩者都沒有使用對方的程式碼。
 - 背景樣式的外觀參照 1.x（`legacy-1.x` 分支）的同名背景重新寫成。
 - 完整的第三方授權與各項資料的來源，列在 App 的 設定 › 關於琉璃 › 第三方授權與資料來源。
