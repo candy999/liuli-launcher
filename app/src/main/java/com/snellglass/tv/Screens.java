@@ -23,7 +23,7 @@ import java.util.List;
  * 蓋在一整片霧玻璃上，內容用 Canvas 畫成一張貼圖，按了鍵才重畫。座標單位 dp（畫的時候乘 l.u）。
  */
 final class Screens {
-    private static final int WHITE = 0xFFFFFFFF, SOFT = 0xD9FFFFFF, FAINT = 0x99FFFFFF, DIM = 0x66FFFFFF, GOLD = 0xFFFFD99A, BLUE = 0xFF9CCBFF;
+    private static final int WHITE = 0xFFFFFFFF, SOFT = 0xD9FFFFFF, FAINT = 0x99FFFFFF, DIM = 0x66FFFFFF, GOLD = 0xFFFFD99A, BLUE = 0xFF9CCBFF, WARN = 0xFFFFA89C;
     private static final String[] WEEK = {"日", "一", "二", "三", "四", "五", "六"}, WEEK_FULL = {"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"};
 
     /** 背景執行緒畫圖用的東西（不碰繪圖執行緒的 Paint）。 */
@@ -1649,6 +1649,10 @@ final class Screens {
                     PB.setColor(GOLD);
                     c.drawCircle((cx - sw * 0.5f - 6f) * u, (yy + ch * 0.5f + 13f) * u, 2.2f * u, PB);
                 }
+                if (ad.warn != null) {                       // 整天不宜的日子：右上角一個小紅點
+                    PB.setColor(WARN);
+                    c.drawCircle((x + cw - 13f) * u, (yy + 12f) * u, 2.4f * u, PB);
+                }
             }
             ct(c, l, "↑↓←→ 選日期，越過邊界自動翻月　確定鍵回到今天（在今天按＝求籤）　返回鍵回主畫面", X + 8f, 504f, 12.5f, 0, DIM, Paint.Align.LEFT, 0f);
 
@@ -1657,11 +1661,14 @@ final class Screens {
             // 右欄：選中的那一天（這一層在背景執行緒，可以等農民曆算完）
             Almanac a = Almanac.day(y, m, d);
             boolean isToday = thisMonth && d == today.get(Calendar.DAY_OF_MONTH);
-            ct(c, l, String.valueOf(d), RX, 26f, 76f, 3, WHITE, Paint.Align.LEFT, 0f);
-            ct(c, l, y + "年" + m + "月" + d + "日 " + WEEK_FULL[sel.get(Calendar.DAY_OF_WEEK) - 1], RX + 2f, 122f, 15f, 0, SOFT, Paint.Align.LEFT, 0f);
-            ct(c, l, "農曆" + a.date, RX + 2f, 148f, 21f, 0, WHITE, Paint.Align.LEFT, 0f);
-            ct(c, l, a.year + "・生肖" + a.zodiac, RX + 2f, 180f, 13.5f, 0, FAINT, Paint.Align.LEFT, 0f);
-            // 金色標籤（最多四個）
+            // 版面：左上大日期，右邊三行（國曆、農曆、年與日干支），再來一行日值、標籤、警示、宜忌，最下面是一排小欄位
+            ct(c, l, String.valueOf(d), RX, 20f, 60f, 3, WHITE, Paint.Align.LEFT, 0f);
+            final float hx = RX + 84f, hw = RW - 84f;
+            ct(c, l, y + "年" + m + "月" + d + "日 " + WEEK_FULL[sel.get(Calendar.DAY_OF_WEEK) - 1], hx, 28f, 13.5f, 0, SOFT, Paint.Align.LEFT, hw);
+            ct(c, l, "農曆" + a.date, hx, 49f, 19f, 0, WHITE, Paint.Align.LEFT, hw);
+            ct(c, l, a.year + "・生肖" + a.zodiac + (a.gz.isEmpty() ? "" : "・" + a.gz + "日"), hx, 78f, 12.5f, 0, FAINT, Paint.Align.LEFT, hw);
+            if (!a.jian.isEmpty()) ct(c, l, a.jian + "日・" + a.xiu + "宿・" + a.naYin + "・" + a.star, RX + 2f, 104f, 13f, 0, SOFT, Paint.Align.LEFT, RW);
+            // 金色標籤（最多六個）：今天、節日節氣、拜拜，再來是天赦、月德、刀砧這些小標記
             List<String> tags = new ArrayList<>();
             int hour = today.get(Calendar.HOUR_OF_DAY);
             if (isToday) {
@@ -1677,56 +1684,88 @@ final class Screens {
             if (a.term != null && !a.fests.contains(a.term)) tags.add(a.term);
             if (a.baiBai()) tags.add(a.dayText + "拜拜");
             if (a.zuoYa()) tags.add("做牙");
-            float tx = RX, ty = 208f;
-            for (int i = 0; i < tags.size() && i < 4; i++) {
+            tags.addAll(a.marks);
+            float tx = RX, ty = 130f;
+            for (int i = 0; i < tags.size() && i < 6; i++) {
                 TP.setTypeface(l.faces[0]);
-                TP.setTextSize(12.5f * u);
-                float w = TP.measureText(tags.get(i)) / u + 18f;
+                TP.setTextSize(12f * u);
+                float w = TP.measureText(tags.get(i)) / u + 16f;
                 if (tx + w > RX + RW) {
                     tx = RX;
-                    ty += 28f;
+                    ty += 26f;
                 }
-                box(c, l, tx, ty, w, 23f, 11.5f, 0x38FFD99A, false);
-                ct(c, l, tags.get(i), tx + 9f, ty + 4f, 12.5f, 0, GOLD, Paint.Align.LEFT, 0f);
-                tx += w + 6f;
+                box(c, l, tx, ty, w, 21f, 10.5f, 0x38FFD99A, false);
+                ct(c, l, tags.get(i), tx + 8f, ty + 3f, 12f, 0, GOLD, Paint.Align.LEFT, 0f);
+                tx += w + 5f;
             }
-            float yy = tags.isEmpty() ? 212f : ty + 36f;
-            int total = 0;
-            for (String s : a.yiList) total += s.length() + 1;
-            for (String s : a.jiList) total += s.length() + 1;
-            float size = total <= 50 ? 15f : total <= 78 ? 14f : total <= 100 ? 13f : 12f;
-            yy = flow(c, l, "宜", a.yiList, RX, yy, RW, size, 0xFFB9E6C0);
-            yy = flow(c, l, "忌", a.jiList, RX, yy + 6f, RW, size, 0xFFFFB9B0);
-            yy += 8f;
-            String[][] rows2 = {{"吉時", a.hours}, {"沖煞", a.chong}, {"下個節氣", a.nextTerm}};
+            float yy = tags.isEmpty() ? 132f : ty + 31f;
+            if (a.warn != null) {
+                box(c, l, RX, yy - 2f, RW, 24f, 8f, 0x30FF9A8C, false);
+                ct(c, l, a.warn, RX + 10f, yy + 2f, 13.5f, 1, WARN, Paint.Align.LEFT, RW - 20f);
+                yy += 31f;
+            }
+            // 下面那排小欄位先算好要幾列，宜忌用剩下的高度：字級由大到小試，放得下就用
+            String gods = "";
+            for (int i = 0; i < a.gods.size(); i++) {
+                if (i > 0 && gods.length() + a.gods.get(i).length() > 15) {
+                    gods += " 等 " + a.gods.size() + " 位";
+                    break;
+                }
+                gods += (i > 0 ? "・" : "") + a.gods.get(i);
+            }
+            String[][] rows2 = {{"吉時", a.hours}, {"沖煞", a.chong}, {"胎神", a.tai}, {"方位", a.pos}, {"彭祖百忌", a.pengZu}, {"神明誕辰", gods}, {"下個節氣", a.nextTerm}};
+            int nr = 0;
+            for (String[] r : rows2) if (!r[1].isEmpty()) nr++;
+            final float rh = 21f, rowsY = 490f - nr * rh, maxY = rowsY - 8f;
+            final int yiCol = a.warn != null ? DIM : SOFT;       // 警示日：宜照列但變淡
+            float size = 11f;
+            for (float sz = 15f; sz >= 11f; sz -= 1f) {
+                float e = flow(c, l, "宜", a.yiList, RX, yy, RW, sz, 0xFFB9E6C0, yiCol, 9999f, false);
+                e = flow(c, l, "忌", a.jiList, RX, e + 5f, RW, sz, 0xFFFFB9B0, SOFT, 9999f, false);
+                if (e <= maxY) {
+                    size = sz;
+                    break;
+                }
+            }
+            yy = flow(c, l, "宜", a.yiList, RX, yy, RW, size, 0xFFB9E6C0, yiCol, maxY - size * 1.5f - 5f, true);
+            flow(c, l, "忌", a.jiList, RX, yy + 5f, RW, size, 0xFFFFB9B0, SOFT, maxY, true);
+            yy = rowsY;
             for (String[] r : rows2) {
-                ct(c, l, r[0], RX, yy + 1f, 12.5f, 0, FAINT, Paint.Align.LEFT, 0f);
-                ct(c, l, r[1], RX + 68f, yy, 14f, 0, SOFT, Paint.Align.LEFT, RW - 68f);
-                yy += 25f;
+                if (r[1].isEmpty()) continue;
+                ct(c, l, r[0], RX, yy + 1f, 11.5f, 0, FAINT, Paint.Align.LEFT, 0f);
+                ct(c, l, r[1], RX + 62f, yy, 13f, 0, SOFT, Paint.Align.LEFT, RW - 62f);
+                yy += rh;
             }
         }
 
-        /** 一個標題字＋後面一串詞，詞不拆行；回傳畫完之後的 y。 */
-        private static float flow(Canvas c, Ctx l, String label, List<String> items, float x, float y, float w, float size, int labelColor) {
+        /**
+         * 一個標題字＋後面一串詞，詞不拆行；回傳畫完之後的 y。底部超過 maxY 的那幾行不畫（最後補「…」）。
+         * draw＝false 只量高度（選字級用）。
+         */
+        private static float flow(Canvas c, Ctx l, String label, List<String> items, float x, float y, float w, float size, int labelColor, int color, float maxY, boolean draw) {
             float u = l.u, lh = size * 1.5f, ix = x + 30f, cx = ix;
-            box(c, l, x, y - 1f, 22f, 22f, 11f, (labelColor & 0xFFFFFF) | 0x33000000, false);
-            ct(c, l, label, x + 11f, y + 2f, 13f, 1, labelColor, Paint.Align.CENTER, 0f);
+            if (draw) {
+                box(c, l, x, y - 1f, 22f, 22f, 11f, (labelColor & 0xFFFFFF) | 0x33000000, false);
+                ct(c, l, label, x + 11f, y + 2f, 13f, 1, labelColor, Paint.Align.CENTER, 0f);
+            }
             if (items.isEmpty()) {
-                ct(c, l, "—", ix, y, size, 0, SOFT, Paint.Align.LEFT, 0f);
+                if (draw) ct(c, l, "—", ix, y, size, 0, color, Paint.Align.LEFT, 0f);
                 return y + lh;
             }
-            TP.setTypeface(l.faces[0]);
-            TP.setTextSize(size * u);
             float gap = size * 0.7f;
             for (String s : items) {
+                TP.setTypeface(l.faces[0]);
+                TP.setTextSize(size * u);
                 float sw = TP.measureText(s) / u;
                 if (cx > ix && cx + sw > x + w) {
+                    if (y + lh * 2f > maxY) {                 // 下一行放不下了
+                        if (draw) ct(c, l, "…", cx - gap * 0.4f, y, size, 0, color, Paint.Align.LEFT, 0f);
+                        return y + lh;
+                    }
                     cx = ix;
                     y += lh;
-                    if (y > 470f) return y;
                 }
-                ct(c, l, s, cx, y, size, 0, SOFT, Paint.Align.LEFT, 0f);
-                TP.setTextSize(size * u);
+                if (draw) ct(c, l, s, cx, y, size, 0, color, Paint.Align.LEFT, 0f);
                 cx += sw + gap;
             }
             return y + lh;
@@ -2829,7 +2868,12 @@ final class Screens {
                     if (mh != null) {
                         r.d.graph = true;
                         r.d.stack = mh;
-                        r.d.ax("%", "日期", back(365, 7));
+                        String[] md = lf.mixHDay;
+                        if (md != null && md.length == mh[0].length) {
+                            String[] fx = new String[7];
+                            for (int i = 0; i < 7; i++) fx[i] = md[Math.round((md.length - 1) * i / 6f)];
+                            r.d.ax("%", "日期", fx);
+                        } else r.d.ax("%", "日期", back(365, 7));
                         r.d.hl = k < 8 ? k : -1;
                         r.d.cap = "近一年尖峰時段的發電結構（7 天平均）・最穩定的在最下面";
                     }
@@ -3204,6 +3248,7 @@ final class Screens {
                     for (float f : d.stack[k]) dev[k] += (f - mean) * (f - mean);
                 }
                 java.util.Arrays.sort(ord, (a, b) -> Float.compare(dev[a], dev[b]));
+                android.graphics.Path hlP = null;
                 for (int k : ord) {
                     android.graphics.Path p = new android.graphics.Path();
                     float[] topY = new float[n];
@@ -3216,9 +3261,19 @@ final class Screens {
                     }
                     for (int i = n - 1; i >= 0; i--) p.lineTo((x0 + (x1 - x0) * i / (n - 1)) * u, lowY[i] * u);
                     p.close();
-                    PB.setColor(MIXC[k] & 0xFFFFFF | (d.hl < 0 || d.hl == k ? 0xF0000000 : 0x59000000));
+                    PB.setColor(MIXC[k] & 0xFFFFFF | (d.hl < 0 || d.hl == k ? 0xF0000000 : 0x38000000));
                     c.drawPath(p, PB);
+                    if (d.hl == k) hlP = p;
                     lowY = topY;
+                }
+                // 選到的那一層描一圈白邊：灰色的燃煤跟旁邊淡掉的顏色太像，只靠濃淡分不出來
+                if (hlP != null) {
+                    PB.setStyle(Paint.Style.STROKE);
+                    PB.setStrokeWidth(1.6f * u);
+                    PB.setStrokeJoin(Paint.Join.ROUND);
+                    PB.setColor(0xFFFFFFFF);
+                    c.drawPath(hlP, PB);
+                    PB.setStyle(Paint.Style.FILL);
                 }
                 return;
             }

@@ -136,6 +136,8 @@ final class Life {
     volatile String mixAt = "";
     /** 各類發電每天尖峰時段的佔比（%），[類別][天]，舊到新，最多一年。 */
     volatile float[][] mixH;
+    /** mixH 每一點的日期（M/D）；台電的檔案常常晚幾週才更新，不能假設最後一天是今天。 */
+    volatile String[] mixHDay;
     /** 各區的發電與用電：{區域, 發電（萬瓩）, 用電（萬瓩）}。 */
     volatile String[][] region;
     private long mixT, histT, resT, oilHT;
@@ -329,25 +331,32 @@ final class Life {
             } catch (Throwable ignored) {
             }
             try {
-                // 每天尖峰時段各機組的發電量；欄位照電廠排：核能 7–12、燃煤 13–36、汽電共生 37、燃氣 38–49、燃油 50–52、水力 53–68、風力 69、太陽能 70
+                // 每天尖峰時段各機組的發電量；欄位照電廠排：核能 7–12、燃煤 13–36、汽電共生 37、燃氣 38–49、燃油 50–52、
+                // 再來是水力各廠，最後兩欄是風力、太陽能。資料列比標題少一欄（少在水力那一段，每列結尾多一個逗號），
+                // 所以風力、太陽能要從尾巴往回數，不能照標題的欄位號碼讀
                 String[] ln = Feeds.get(TP + "d006005/001.csv").split("\n");
                 int from = Math.max(1, ln.length - 365), n = 0;
                 float[][] h = new float[8][ln.length - from];
+                String[] hd = new String[ln.length - from];
                 for (int i = from; i < ln.length; i++) {
                     String[] c = ln[i].trim().split(",", -1);
-                    if (c.length < 71) continue;
+                    int e = c.length;
+                    while (e > 0 && c[e - 1].trim().isEmpty()) e--;      // 結尾的空欄不算
+                    if (e < 60) continue;
                     float[] v = new float[8];
                     float sum = 0f;
-                    for (int k = 7; k <= 70; k++) {
+                    for (int k = 7; k < e; k++) {
                         float x = f0(c[k]);
-                        v[k <= 12 ? 2 : k <= 36 ? 1 : k == 37 ? 6 : k <= 49 ? 0 : k <= 52 ? 7 : k <= 68 ? 5 : k == 69 ? 3 : 4] += x;
+                        v[k == e - 1 ? 4 : k == e - 2 ? 3 : k <= 12 ? 2 : k <= 36 ? 1 : k == 37 ? 6 : k <= 49 ? 0 : k <= 52 ? 7 : 5] += x;
                         sum += x;
                     }
                     if (sum <= 0f) continue;
                     for (int k = 0; k < 8; k++) h[k][n] = v[k] / sum * 100f;
+                    hd[n] = md(c[0].replace("\uFEFF", "").trim());
                     n++;
                 }
                 if (n >= 2) {
+                    mixHDay = java.util.Arrays.copyOf(hd, n);
                     // 每天的佔比跳動很大（假日、天氣），取 7 天平均才看得出趨勢
                     for (int k = 0; k < 8; k++) {
                         float[] o = new float[n];

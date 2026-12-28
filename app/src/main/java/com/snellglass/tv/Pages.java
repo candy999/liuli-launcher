@@ -600,6 +600,7 @@ final class Pages {
                     "「極光簾」背景的樣子參照 Subframe 的 aurora-curtain；「特魯謝緞帶」緞帶的外緣、亮面與細線參照 truchet-ribbon。\n\n"
                             + "兩個都改成在 CPU 算頂點、顏色跟著主色。Subframe 以 MIT License 授權（Copyright (c) 2026 Subframe）。")));
             p.nav("lunar", "MIT License・github.com/6tail/lunar-java", () -> ui.open(reader("lunar 授權", "licenses/lunar-LICENSE.txt")));
+            p.add("神明誕辰", "西螺天云宮萬年曆・github.com/eric2100/TianYunGong-Calendar");
             p.nav("送到手機", "LocalSend 協定、Quick Share（Nearby）協定", () -> ui.open(note("送到手機",
                     "「送到手機」把畫面上 QR code 的那個網址，直接送到同一個區網裡的手機。只在那一頁開著的時候尋找手機，只送那一個網址，不收任何東西，也不經過任何伺服器。\n\n"
                             + "LocalSend：照 LocalSend 公開的協定文件（github.com/localsend/protocol）自己實作的傳送端，沒有使用 LocalSend 的程式碼。"

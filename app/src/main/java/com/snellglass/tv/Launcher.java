@@ -1772,7 +1772,7 @@ final class Launcher {
             alm = Almanac.now(java.util.Calendar.getInstance());
             if (!alm.date.isEmpty()) d += "・農曆" + alm.date + "・" + alm.shichen;
             tagTxt.set(alm.tag);
-            lunarTxt.set(alm.date.isEmpty() ? "" : "宜 " + Almanac.head(alm.yiList, 3) + "　　忌 " + Almanac.head(alm.jiList, 3));
+            lunarTxt.set(alm.date.isEmpty() ? "" : alm.warn != null ? alm.warn : "宜 " + Almanac.head(alm.yiList, 3) + "　　忌 " + Almanac.head(alm.jiList, 3));
             online = act.online();
             if (full != null) full.all();
             clockStr = t;
